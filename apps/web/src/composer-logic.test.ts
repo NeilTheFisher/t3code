@@ -1,3 +1,6 @@
+import { threadPullRequestKeyOf } from "@t3tools/client-runtime/thread-pull-requests";
+import { filterComposerPullRequestMatches } from "@t3tools/shared/composerPullRequestMatches";
+import { resolveComposerDispatchMode } from "@t3tools/client-runtime/state/composer-dispatch";
 import { EnvironmentId, MessageId, ThreadId, type AssistantCitation } from "@t3tools/contracts";
 import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import {
@@ -14,9 +17,14 @@ import {
   composerStateAtPromptEnd,
   detectComposerTrigger,
   expandCollapsedComposerCursor,
+  extendReplacementRangeForTrailingSpace,
+  formatAssistantCitationForComposer,
+  isCollapsedCursorAdjacentToInlineToken,
+  isPathSuggestionCurrent,
+  replaceTextRange,
 } from "./composer-logic";
 import { carryDisplacedCustomAnswerIntoPrompt } from "./pendingUserInput";
-import { formatTerminalContextReference } from "./lib/terminalContext";
+import { formatTerminalContextReference, INLINE_TERMINAL_CONTEXT_PLACEHOLDER } from "./lib/terminalContext";
 
 const terminalReference = formatTerminalContextReference({
   id: "ctx-1",
@@ -263,6 +271,14 @@ describe("detectComposerTrigger", () => {
       kind: "pull-request",
       query: "8737",
       rangeStart: "Compare this with ".length,
+  it("keeps slash command detection active for provider commands", () => {
+    const text = "/rev";
+    const trigger = detectComposerTrigger(text, text.length);
+
+    expect(trigger).toEqual({
+      kind: "slash-command",
+      query: "rev",
+      rangeStart: 0,
       rangeEnd: text.length,
     });
   });
@@ -273,6 +289,21 @@ describe("detectComposerTrigger", () => {
   });
 
   // regression: #936 @file autocomplete used the wrong cursor when typing mid-text
+  it.each(["$", "€", "£", "¥", "₹", "₩", "₿", "𑿝"])(
+    "detects %sskill trigger at cursor",
+    (prefix) => {
+      const text = `Use ${prefix}gh-fi`;
+      const trigger = detectComposerTrigger(text, text.length);
+
+      expect(trigger).toEqual({
+        kind: "skill",
+        query: "gh-fi",
+        rangeStart: "Use ".length,
+        rangeEnd: text.length,
+      });
+    },
+  );
+
   it("detects @path trigger in the middle of existing text", () => {
     const text = "Please inspect @in this sentence";
     const cursorAfterAt = "Please inspect @".length;
@@ -283,6 +314,93 @@ describe("detectComposerTrigger", () => {
       query: "",
       rangeStart: "Please inspect ".length,
       rangeEnd: cursorAfterAt,
+    });
+  });
+});
+
+describe("filterComposerPullRequestMatches", () => {
+  const entries = [
+    {
+      host: "github.com",
+      number: 7,
+      projectId: "project-1",
+      repository: "t3tools/t3code",
+      updatedAt: "2026-09-01T12:00:00.000Z",
+    },
+    {
+      host: "github.com",
+      number: 8987,
+      projectId: "project-1",
+      repository: "T3Tools/T3Code",
+      updatedAt: "2026-09-03T12:00:00.000Z",
+    },
+    {
+      host: "github.com",
+      number: 27,
+      projectId: "project-1",
+      repository: "t3tools/t3code",
+      updatedAt: "2026-09-02T12:00:00.000Z",
+    },
+    {
+      host: "github.com",
+      number: 27,
+      projectId: "project-1",
+      repository: "t3tools/t3code",
+      updatedAt: "2026-09-01T13:00:00.000Z",
+    },
+    {
+      host: "github.com",
+      number: 70,
+      projectId: "project-2",
+      repository: "t3tools/other",
+      updatedAt: "2026-09-04T12:00:00.000Z",
+    },
+  ];
+
+  it("matches and de-duplicates number fragments within one repository, exact match first", () => {
+    expect(
+      filterComposerPullRequestMatches({
+        keyOf: threadPullRequestKeyOf,
+        entries,
+        projectId: "project-1",
+        repository: "t3tools/t3code",
+        query: "7",
+        limit: 10,
+      }).map((entry) => entry.number),
+    ).toEqual([7, 8987, 27]);
+  });
+
+  it("keeps an older exact match when newer substring matches would fill the limit", () => {
+    const exact = {
+      host: "github.com",
+      number: 7,
+      projectId: "project-1",
+      repository: "t3tools/t3code",
+      updatedAt: "2020-01-01T00:00:00.000Z",
+    };
+    const newerSubstringMatches = Array.from({ length: 12 }, (_unused, index) => ({
+      host: "github.com",
+      number: 700 + index,
+      projectId: "project-1",
+      repository: "t3tools/t3code",
+      updatedAt: `2026-09-${String(index + 1).padStart(2, "0")}T12:00:00.000Z`,
+    }));
+    const matches = filterComposerPullRequestMatches({
+      keyOf: threadPullRequestKeyOf,
+      entries: [...newerSubstringMatches, exact],
+      projectId: "project-1",
+      repository: "t3tools/t3code",
+      query: "7",
+      limit: 10,
+    });
+    expect(matches[0]?.number).toBe(7);
+    expect(matches).toHaveLength(10);
+describe("replaceTextRange", () => {
+  it("replaces a text range and returns new cursor", () => {
+    const replaced = replaceTextRange("hello @src", 6, 10, "");
+    expect(replaced).toEqual({
+      text: "hello ",
+      cursor: 6,
     });
   });
 });
@@ -314,7 +432,7 @@ describe("assistant citation cursor offsets", () => {
     const prefix = "👋(";
     const between = "),雪";
     const after = " @AGENTS.md $review ";
-    const text = `${prefix}${citationSource}${between}${citationSource}${after}${terminalReference}!`;
+    const text = `${prefix}${citationSource}${between}${citationSource}${after}${INLINE_TERMINAL_CONTEXT_PLACEHOLDER}!`;
     const collapsedLength = `${prefix}□${between}□ □ □ □!`.length;
     const boundaries = [
       [prefix.length, prefix.length],
@@ -337,5 +455,101 @@ describe("assistant citation cursor offsets", () => {
       ).toBe(cursor);
     }
     expect(clampCollapsedComposerCursor(text, Number.POSITIVE_INFINITY)).toBe(collapsedLength);
+  });
+
+  it("snaps serialized offsets inside a citation to the end of its chip", () => {
+    const prefix = "前👋";
+    const text = `${prefix}${citationSource}.`;
+
+    for (const offset of [1, citationSource.length - 1, citationSource.length]) {
+      expect(collapseExpandedComposerCursor(text, prefix.length + offset)).toBe(prefix.length + 1);
+    }
+  });
+
+  it("deletes one collapsed citation without changing its neighbor or surrounding punctuation", () => {
+    const text = `(${citationSource}),${citationSource}!`;
+    const result = replaceTextRange(
+      text,
+      expandCollapsedComposerCursor(text, 1),
+      expandCollapsedComposerCursor(text, 2),
+      "",
+    );
+
+    expect(result).toEqual({ text: `(),${citationSource}!`, cursor: 1 });
+    expect(collapseExpandedComposerCursor(result.text, result.text.length)).toBe("(),□!".length);
+  });
+});
+
+describe("isCollapsedCursorAdjacentToInlineToken", () => {
+  it("detects left adjacency only when cursor is directly after a mention", () => {
+    const text = "open @AGENTS.md next";
+    const mentionStart = "open ".length;
+    const mentionEnd = mentionStart + 1;
+
+    expect(isCollapsedCursorAdjacentToInlineToken(text, mentionEnd, "left")).toBe(true);
+    expect(isCollapsedCursorAdjacentToInlineToken(text, mentionStart, "left")).toBe(false);
+    expect(isCollapsedCursorAdjacentToInlineToken(text, mentionEnd + 1, "left")).toBe(false);
+  });
+
+  it("treats context reference pills as inline tokens for adjacency checks", () => {
+    const text = `open ${terminalReference} next`;
+    const tokenStart = "open ".length;
+    const tokenEnd = tokenStart + 1;
+
+    expect(isCollapsedCursorAdjacentToInlineToken(text, tokenEnd, "left")).toBe(true);
+    expect(isCollapsedCursorAdjacentToInlineToken(text, tokenStart, "right")).toBe(true);
+  });
+});
+describe("literal editor answer cursor state", () => {
+  const prefill = "- [X] done $my-skill ";
+
+  it("keeps character positions after token-like text for inserted lines and replacements", () => {
+    for (const replacement of ["\n", "\t", "edited\n  "]) {
+      const next = replaceTextRange(prefill, prefill.length, prefill.length, replacement);
+      const cursor = collapseExpandedComposerCursor(next.text, next.cursor, true);
+      expect(next.text).toBe(prefill + replacement);
+      expect(cursor).toBe(next.text.length);
+      expect(expandCollapsedComposerCursor(next.text, cursor, true)).toBe(next.cursor);
+      expect(clampCollapsedComposerCursor(next.text, cursor, true)).toBe(next.cursor);
+    }
+    const replaced = replaceTextRange(prefill, 11, 20, "$another-skill");
+    const cursor = collapseExpandedComposerCursor(replaced.text, replaced.cursor, true);
+    expect(replaced.text).toBe("- [X] done $another-skill ");
+    expect(cursor).toBe(25);
+    expect(expandCollapsedComposerCursor(replaced.text, cursor, true)).toBe(25);
+  });
+
+  it("does not open a skill or path menu when restoring an editor answer", () => {
+    for (const value of ["- [X] done $my-skill", "Use @README", ""]) {
+      expect(composerStateAtPromptEnd(value, true)).toEqual({
+        cursor: value.length,
+        trigger: null,
+      });
+    }
+    expect(composerStateAtPromptEnd("Use $my").trigger?.kind).toBe("skill");
+  });
+});
+
+describe("extendReplacementRangeForTrailingSpace", () => {
+  it("swallows one existing space after the range when the replacement ends with one", () => {
+    expect(extendReplacementRangeForTrailingSpace("@fi rest", 3, "@file ")).toBe(4);
+    expect(extendReplacementRangeForTrailingSpace("@firest", 3, "@file ")).toBe(3);
+    expect(extendReplacementRangeForTrailingSpace("@fi rest", 3, "@file")).toBe(3);
+    expect(extendReplacementRangeForTrailingSpace("@fi", 3, "@file ")).toBe(3);
+  });
+});
+
+describe("side chat slash commands", () => {
+  it("are not offered after the start of a message", () => {
+    const items = (["side", "btw", "clear", "model"] as const).map((command) => ({
+      id: `slash:${command}`,
+      type: "slash-command" as const,
+      command,
+      label: `/${command}`,
+      description: "",
+    }));
+    expect(slashCommandItemsForPromptPosition(items, false).map((item) => item.id)).toEqual([
+      "slash:model",
+    ]);
   });
 });
