@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { TurnId } from "@t3tools/contracts";
+import { TurnId } from "@t3tools/contracts/baseSchemas";
 
 import type { WorkLogEntry } from "../session-logic";
 import { buildExternalTurnFileChanges, combineTurnPatches } from "./turnFileChanges";

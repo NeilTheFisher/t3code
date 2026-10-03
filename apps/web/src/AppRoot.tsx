@@ -15,9 +15,11 @@ import { useStableCallback } from "./hooks/useStableCallback";
 import { appAtomRegistry } from "./rpc/atomRegistry";
 
 import { ElectronBrowserHost } from "./browser/ElectronBrowserHost";
+import { MiniPlayerBar } from "./components/chat/MiniPlayerBar";
 import { QuitHoldOverlay } from "./components/QuitHoldOverlay";
 import { Alert, AlertTitle } from "./components/ui/alert";
 import { Kbd } from "./components/ui/kbd";
+import { VoiceSessionProvider } from "./components/voice/VoiceSession";
 import { isMacPlatform } from "./lib/utils";
 import { I18nProvider } from "./i18n/I18nProvider";
 import { AppAtomRegistryProvider } from "./rpc/atomRegistry";
@@ -95,10 +97,13 @@ export function AppRoot({ router }: { readonly router: AppRouter }) {
     <I18nProvider>
       <AppAtomRegistryProvider>
         <AppNotifications router={router} />
-        <RouterProvider router={router} />
-        <ElectronBrowserHost />
-        <QuitHoldOverlay />
-        {isElectron && !isMacPlatform(navigator.platform) ? <FullscreenExitHint /> : null}
+        <VoiceSessionProvider>
+          <RouterProvider router={router} />
+          <ElectronBrowserHost />
+          <QuitHoldOverlay />
+          {isElectron && !isMacPlatform(navigator.platform) ? <FullscreenExitHint /> : null}
+          <MiniPlayerBar />
+        </VoiceSessionProvider>
       </AppAtomRegistryProvider>
     </I18nProvider>
   );

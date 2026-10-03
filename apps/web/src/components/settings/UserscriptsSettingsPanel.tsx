@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
 import { PlusIcon, Trash2Icon } from "lucide-react";
-import type { Userscript } from "@t3tools/contracts";
+import type { Userscript } from "@t3tools/contracts/settings";
 import { usePrimarySettings, useUpdatePrimarySettings } from "../../hooks/useSettings";
 import { getDeviceId } from "../../lib/deviceId";
 import { Button } from "../ui/button";

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from "react";
-import type { Userscript } from "@t3tools/contracts";
+import type { Userscript } from "@t3tools/contracts/settings";
 import { usePrimarySettings } from "../hooks/useSettings";
 import { getDeviceId } from "../lib/deviceId";
 

@@ -8,7 +8,7 @@
  * path and payload, which is enough to synthesize an approximate unified diff
  * for those files so the diff panel can show them instead of "No net changes".
  */
-import type { TurnId } from "@t3tools/contracts";
+import type { TurnId } from "@t3tools/contracts/baseSchemas";
 
 import type { WorkLogEntry } from "../session-logic";
 
