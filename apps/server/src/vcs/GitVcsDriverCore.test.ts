@@ -9352,7 +9352,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
           const worktrees = yield* makeTmpDir("git-worktrees-");
 
           yield* driver.switchRef({ cwd, refName: "-f" }).pipe(Effect.flip);
-          yield* driver.switchRef({ cwd, refName: "origin/feature" }).pipe(Effect.flip);
+          yield* driver.switchRef({ cwd, refName: "origin/-M" }).pipe(Effect.flip);
           yield* driver.createRef({ cwd, refName: "--list" }).pipe(Effect.flip);
           yield* driver.createRef({ cwd, refName: "@{-1}" }).pipe(Effect.flip);
           for (const [refName, newRefName] of [
@@ -9405,6 +9405,176 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
             yield* git(cwd, ["rev-parse", initialBranch]),
           );
         }),
+    );
+
+    it.effect("creates remote tracking branches and allows detached refs", () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
+        const remote = yield* makeTmpDir("git-remote-");
+        const { initialBranch } = yield* initRepoWithCommit(cwd);
+        const delegate = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const commands: Array<ReadonlyArray<string>> = [];
+        const spawner = ChildProcessSpawner.make((command) =>
+          Effect.gen(function* () {
+            if (ChildProcess.isStandardCommand(command)) commands.push(command.args.map(String));
+            return yield* delegate.spawn(command);
+          }),
+        );
+        const driver = yield* makeGitVcsDriverCore().pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          Effect.provide(layerServerConfig),
+        );
+        const assertCheckout = (
+          checkoutArgs: ReadonlyArray<string>,
+          existenceReads: number,
+          trackingReads: number,
+        ) => {
+          assert.deepEqual(
+            commands.filter((args) => args[0] === "checkout"),
+            [checkoutArgs],
+          );
+          assert.equal(commands.filter((args) => args[0] === "show-ref").length, existenceReads);
+          assert.equal(commands.filter((args) => args[0] === "for-each-ref").length, trackingReads);
+          assert.deepEqual(
+            commands.filter((args) => args[0] === "branch" && args[1] === "--show-current"),
+            [["branch", "--show-current"]],
+          );
+        };
+        yield* git(remote, ["init", "--bare"]);
+        yield* git(cwd, ["remote", "add", "origin", remote]);
+        yield* git(cwd, ["push", "origin", "HEAD:refs/heads/remote-only"]);
+
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          commands.length = 0;
+          const result = yield* driver.switchRef({ cwd, refName: "origin/remote-only" });
+          assert.equal(result.refName, "remote-only");
+          // The branch is created first so the checkout itself takes no
+          // shared-config lock; upstream is recorded in a second, locked command.
+          assert.deepEqual(
+            commands.filter((args) => args[0] === "branch" && args[1] === "--no-track"),
+            [["branch", "--no-track", "--", "remote-only", "refs/remotes/origin/remote-only"]],
+          );
+          assert.deepEqual(
+            commands.filter(
+              (args) =>
+                args[0] === "branch" &&
+                args[1] === "--set-upstream-to=refs/remotes/origin/remote-only",
+            ),
+            [["branch", "--set-upstream-to=refs/remotes/origin/remote-only", "--", "remote-only"]],
+          );
+          assertCheckout(["checkout", "remote-only", "--"], 2, 1);
+          assert.equal(
+            yield* git(cwd, ["rev-parse", "--abbrev-ref", "@{upstream}"]),
+            "origin/remote-only",
+          );
+          // The renamed branch is not reused: the remote ref always maps to its own name.
+          if (attempt === 0) yield* git(cwd, ["branch", "-m", "review/renamed"]);
+          yield* driver.switchRef({ cwd, refName: initialBranch });
+        }
+        yield* git(cwd, ["branch", "origin/remote-only"]);
+        commands.length = 0;
+        const shadowed = yield* driver.switchRef({ cwd, refName: "origin/remote-only" });
+        assert.equal(shadowed.refName, "origin/remote-only");
+        assertCheckout(["checkout", "origin/remote-only", "--"], 2, 0);
+
+        const commit = yield* git(cwd, ["rev-parse", "HEAD"]);
+        commands.length = 0;
+        const detached = yield* driver.switchRef({ cwd, refName: commit });
+        assert.equal(detached.refName, null);
+        assertCheckout(["checkout", commit, "--"], 2, 0);
+        assert.equal(yield* git(cwd, ["rev-parse", "HEAD"]), commit);
+      }),
+    );
+
+    it.effect("ignores branches that track the remote ref without being it", () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
+        const remote = yield* makeTmpDir("git-remote-");
+        const { initialBranch } = yield* initRepoWithCommit(cwd);
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+        yield* git(remote, ["init", "--bare"]);
+        yield* git(cwd, ["remote", "add", "origin", remote]);
+        yield* git(cwd, ["push", "--quiet", "origin", "HEAD:refs/heads/develop"]);
+        yield* git(cwd, ["fetch", "--quiet", "origin"]);
+        yield* git(cwd, ["branch", "--track", "774", "origin/develop"]);
+        yield* git(cwd, ["checkout", "--quiet", "774"]);
+        yield* writeTextFile(cwd, "feature.txt", "feature work\n");
+        yield* git(cwd, ["add", "."]);
+        yield* git(cwd, ["commit", "-m", "feature work"]);
+        const featureSha = yield* git(cwd, ["rev-parse", "774"]);
+        yield* git(cwd, ["checkout", "--quiet", initialBranch]);
+
+        const result = yield* driver.switchRef({ cwd, refName: "origin/develop" });
+
+        assert.equal(result.refName, "develop");
+        assert.equal(yield* git(cwd, ["branch", "--show-current"]), "develop");
+        assert.equal(
+          yield* git(cwd, ["rev-parse", "--abbrev-ref", "@{upstream}"]),
+          "origin/develop",
+        );
+        assert.equal(yield* git(cwd, ["rev-parse", "774"]), featureSha);
+      }),
+    );
+
+    it.effect("prefers the branch named after the remote ref over older tracking branches", () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
+        const remote = yield* makeTmpDir("git-remote-");
+        yield* initRepoWithCommit(cwd);
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+        yield* git(remote, ["init", "--bare"]);
+        yield* git(cwd, ["remote", "add", "origin", remote]);
+        yield* git(cwd, ["push", "--quiet", "origin", "HEAD:refs/heads/develop"]);
+        yield* git(cwd, ["fetch", "--quiet", "origin"]);
+        yield* git(cwd, ["branch", "--track", "774", "origin/develop"]);
+        yield* git(cwd, ["branch", "--track", "develop", "origin/develop"]);
+
+        const result = yield* driver.switchRef({ cwd, refName: "origin/develop" });
+
+        assert.equal(result.refName, "develop");
+        assert.equal(yield* git(cwd, ["branch", "--show-current"]), "develop");
+      }),
+    );
+
+    it.effect("finds the named local branch when a tag shares its name", () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
+        const remote = yield* makeTmpDir("git-remote-");
+        yield* initRepoWithCommit(cwd);
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+        yield* git(remote, ["init", "--bare"]);
+        yield* git(cwd, ["remote", "add", "origin", remote]);
+        yield* git(cwd, ["push", "--quiet", "origin", "HEAD:refs/heads/develop"]);
+        yield* git(cwd, ["fetch", "--quiet", "origin"]);
+        yield* git(cwd, ["branch", "--track", "develop", "origin/develop"]);
+        yield* git(cwd, ["tag", "develop"]);
+
+        const result = yield* driver.switchRef({ cwd, refName: "origin/develop" });
+
+        assert.equal(result.refName, "develop");
+        assert.equal(yield* git(cwd, ["branch", "--show-current"]), "develop");
+      }),
+    );
+
+    it.effect("recreates a locally deleted branch from the remote", () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
+        const remote = yield* makeTmpDir("git-remote-");
+        yield* initRepoWithCommit(cwd);
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+        yield* git(remote, ["init", "--bare"]);
+        yield* git(cwd, ["remote", "add", "origin", remote]);
+        yield* git(cwd, ["push", "--quiet", "origin", "HEAD:refs/heads/develop"]);
+        yield* git(cwd, ["fetch", "--quiet", "origin"]);
+
+        const result = yield* driver.switchRef({ cwd, refName: "develop" });
+
+        assert.equal(result.refName, "develop");
+        assert.equal(
+          yield* git(cwd, ["rev-parse", "--abbrev-ref", "@{upstream}"]),
+          "origin/develop",
+        );
+      }),
     );
   });
 

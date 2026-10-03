@@ -45,6 +45,7 @@ import { ReplaceStep } from "@tiptap/pm/transform";
 
 import { isClosingFence, parseOpeningFence } from "./codeFence.ts";
 import { splitPromptIntoComposerSegments } from "./mentions.ts";
+import { INLINE_TERMINAL_CONTEXT_PLACEHOLDER } from "./lib/terminalContext";
 import { contentColumn, indentWidth, nextOrderedMarkerText } from "./listContinuation.ts";
 import {
   MARKDOWN_SOURCE_MARK,
@@ -813,7 +814,10 @@ function listKey(prefix: ListLinePrefix): string {
 }
 
 type InlineJson = Record<string, unknown>;
-type AtomJson = { type: string; attrs: Record<string, unknown> };
+type AtomJson =
+  | { type: string; attrs: Record<string, unknown> }
+  // A shield character with no chip behind it stays literal text.
+  | { type: "text"; text: string };
 
 interface DocLine {
   list: ListLinePrefix | null;
@@ -857,6 +861,23 @@ function atomJsonForSegment(
     return {
       type: "composer-citation",
       attrs: { citation: segment.citation, source: segment.source, citeKey: randomNodeKey() },
+    };
+  }
+  if (segment.type === "terminal-context") {
+    if (!segment.context) {
+      // A placeholder with no matching draft (e.g. a literal paste) stays a
+      // literal character so the document round-trips byte-for-byte.
+      return { type: "text", text: INLINE_TERMINAL_CONTEXT_PLACEHOLDER };
+    }
+    const reference = terminalContextReference(segment.context);
+    return {
+      type: "composer-context-reference",
+      attrs: {
+        kind: reference.kind,
+        contextId: reference.contextId,
+        label: reference.label,
+        source: formatInlineContextReference(reference),
+      },
     };
   }
   return {
@@ -1995,8 +2016,9 @@ export function skillChipReplacements(
     end += segment.type === "text" ? segment.text.length : segment.source.length;
     if (segment.type !== "skill" && segment.type !== "model") continue;
     const atom = atomJsonForSegment(segment, chips);
-    const type = atom && schema.nodes[atom.type];
-    if (!atom || !type) continue;
+    if (!atom || !("attrs" in atom)) continue;
+    const type = schema.nodes[atom.type];
+    if (!type) continue;
     // Segments and runs are both contiguous in Markdown order, so only this run can hold the token.
     while (runIndex < map.runs.length) {
       const { mdStart, mdLen } = map.runs[runIndex]!;

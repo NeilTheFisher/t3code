@@ -1,3 +1,4 @@
+import { INLINE_TERMINAL_CONTEXT_PLACEHOLDER } from "./lib/terminalContext";
 import { splitPromptIntoComposerSegments } from "./mentions.ts";
 
 export interface ComposerListEdit {
@@ -113,6 +114,14 @@ export function indentWidth(line: string, fromColumn = 0): number {
     else break;
   }
   return column - fromColumn;
+}
+
+function segmentSource(
+  segment: ReturnType<typeof splitPromptIntoComposerSegments>[number],
+): string {
+  if (segment.type === "text") return segment.text;
+  if (segment.type === "terminal-context") return INLINE_TERMINAL_CONTEXT_PLACEHOLDER;
+  return segment.source;
 }
 
 function renumberFollowingItems(
