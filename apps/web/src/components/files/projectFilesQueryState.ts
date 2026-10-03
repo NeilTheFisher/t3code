@@ -90,6 +90,20 @@ export function getProjectFileQueryAtom(
   });
 }
 
+export async function readProjectFileFresh(
+  environmentId: EnvironmentId,
+  cwd: string,
+  relativePath: string,
+): Promise<ProjectReadFileResult | null> {
+  const atom = getProjectFileQueryAtom(environmentId, cwd, relativePath);
+  appAtomRegistry.refresh(atom);
+  const result = await executeAtomQuery(appAtomRegistry, atom, {
+    reportDefect: false,
+    reportFailure: false,
+  });
+  return result._tag === "Success" ? result.value : null;
+}
+
 /** `shown` is the text that the edit was made in, which is what its save may replace on disk. */
 export function setProjectFileQueryData(
   environmentId: EnvironmentId,

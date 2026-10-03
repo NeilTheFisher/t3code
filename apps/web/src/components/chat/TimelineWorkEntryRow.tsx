@@ -72,6 +72,7 @@ import { textDirection } from "~/textDirection";
 import type { MessageResolver } from "~/i18n/messages";
 import { formatUpcomingTimestamp } from "../../timestampFormat";
 import { FetchedToolOutput, TurnItemDetailStatus, V2ItemInspector } from "./V2ItemInspector";
+import { InlineFileChangeDiffs } from "./InlineFileDiffs";
 import { ThreadNameLink } from "./ThreadNameLink";
 import { SubagentNotificationLink } from "./V2LifecycleRow";
 import {
@@ -978,6 +979,17 @@ function WorkEntryLogRow(props: WorkEntryRowProps) {
           ) : (
             plainBody
           )}
+        </WorkLogDetails>
+      ) : null}
+      {/* A file change reads where the tool call sits, not only after the row is expanded. */}
+      {workEntry.fileChanges && workEntry.fileChanges.length > 0 ? (
+        <WorkLogDetails kind="panel">
+          <InlineFileChangeDiffs
+            changes={workEntry.fileChanges}
+            environmentId={ctx.activeThreadEnvironmentId}
+            workspaceRoot={workspaceRoot}
+            theme={ctx.resolvedTheme}
+          />
         </WorkLogDetails>
       ) : null}
     </WorkLogRow>
