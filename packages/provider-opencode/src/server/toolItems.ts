@@ -29,6 +29,7 @@ export function openCodeToolOutput(
     ? output
     : { content: [...(output ? [{ type: "text", text: output }] : []), ...images] };
 }
+import { extractToolFileChanges } from "@t3tools/provider-core/server/DiffUtils";
 
 // Search results stay on the timeline wire, so keep their text a preview.
 const SEARCH_PREVIEW_MAX_CHARS = 8_000;
@@ -312,17 +313,29 @@ export function openCodeToolTurnItem(
     case "file_change": {
       const oldStr = recordText(input, "oldString", "oldText");
       const newStr = recordText(input, "newString", "content", "newText");
+      const filePath = recordString(input, "filePath", "path", "file");
+      // A failed edit has no diff; keep its error where the diff would be.
       const diffStr =
         recordString(tool.completedMetadata, "diff", "patch") ??
         (base.status === "failed" && output?.trim() ? output : undefined);
       const files = tool.name === "apply_patch" ? applyPatchChanges(tool.completedMetadata) : [];
+      const extracted =
+        files.length === 0
+          ? (extractToolFileChanges(tool.name, input) ?? []).map((change) => ({
+              operation: "edit" as const,
+              path: change.path,
+              ...(change.diff.length === 0 ? {} : { patch: change.diff }),
+            }))
+          : [];
+      const changeList = [...files, ...extracted];
       // Clients read the diff of a lone add or delete change as raw file contents.
-      const lone = files.length === 1 && ["add", "delete"].includes(files[0]?.operation ?? "");
-      const changes = lone ? [] : files;
+      const lone =
+        changeList.length === 1 && ["add", "delete"].includes(changeList[0]?.operation ?? "");
+      const changes = lone ? [] : changeList;
       return {
         ...base,
         type: "file_change",
-        fileName: recordString(input, "filePath", "path", "file") ?? files[0]?.path ?? tool.name,
+        fileName: filePath ?? changeList[0]?.path ?? tool.name,
         ...(oldStr === undefined ? {} : { oldStr }),
         ...(newStr === undefined ? {} : { newStr }),
         ...(diffStr === undefined ? {} : { diffStr }),
