@@ -663,6 +663,14 @@ function surfaceTitle(
       return surface.title;
     case "linked-thread":
       return linkedThreadTitle(surface, resolve(msg`Thread on ${{ label: surface.label }}`));
+    case "webpage": {
+      if (!surface.url) return resolve(msg("Browser"));
+      try {
+        return new URL(surface.url).host || resolve(msg("Browser"));
+      } catch {
+        return resolve(msg("Browser"));
+      }
+    }
     case "preview": {
       const snapshot = surface.resourceId ? sessions[surface.resourceId] : null;
       if (!snapshot || snapshot.navStatus._tag === "Idle") return resolve(msg("Browser"));
@@ -767,6 +775,8 @@ function SurfaceIcon({
       ) : (
         <Smartphone className="size-3 shrink-0" />
       );
+    case "webpage":
+      return <PreviewFavicon capturedUrl={null} url={surface.url} />;
   }
 }
 
