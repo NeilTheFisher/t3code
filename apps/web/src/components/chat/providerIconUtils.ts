@@ -1,4 +1,5 @@
 import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import type { ServerProviderModel } from "@t3tools/contracts/server";
 import { resolveModelShortName } from "@t3tools/client-runtime/provider-clients";
 
 export type ModelEsque = {
@@ -12,6 +13,8 @@ export type ModelEsque = {
   isLegacy?: boolean | undefined;
   notice?: string | undefined;
   isUnavailable?: boolean | undefined;
+  contextWindowTokens?: number | undefined;
+  capabilities?: ServerProviderModel["capabilities"];
 };
 
 function escapeRegExp(value: string): string {

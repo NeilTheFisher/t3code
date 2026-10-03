@@ -1,6 +1,7 @@
 import { resolveTextGenerationProvider } from "@t3tools/client-runtime/provider-instance-settings";
 import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
+  ANTIGRAVITY_DEFAULT_MODEL,
   DEFAULT_TEXT_GENERATION_MODEL,
   DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER,
 } from "@t3tools/contracts/model";
@@ -10,7 +11,7 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
 } from "@t3tools/contracts/providerInstance";
-import type { ServerProvider } from "@t3tools/contracts/server";
+import type { ServerProvider, ServerProviderModel } from "@t3tools/contracts/server";
 import {
   type ServerSettings,
   type ClientSettings,
@@ -79,6 +80,8 @@ export interface AppModelOption {
   isLegacy?: boolean;
   notice?: string;
   isUnavailable?: boolean;
+  contextWindowTokens?: number;
+  capabilities?: ServerProviderModel["capabilities"];
 }
 
 function appendUnavailableDynamicModelSelection(
@@ -117,6 +120,10 @@ function toAppModelOption(
   if (model.isDefault) option.isDefault = true;
   if (model.isLegacy) option.isLegacy = true;
   if (model.notice) option.notice = model.notice;
+  if (model.contextWindowTokens !== undefined) {
+    option.contextWindowTokens = model.contextWindowTokens;
+  }
+  option.capabilities = model.capabilities;
   return option;
 }
 

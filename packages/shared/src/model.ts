@@ -1,5 +1,6 @@
 import {
   type CustomModelSetting,
+  type ModelModality,
   type ProviderOptionDescriptor,
   type ProviderOptionSelection,
   MODEL_SLUG_ALIASES_BY_PROVIDER,
@@ -30,9 +31,25 @@ export interface SelectableModelOption {
 
 export function createModelCapabilities(input: {
   optionDescriptors: ReadonlyArray<ProviderOptionDescriptor>;
+  inputModalities?: ReadonlyArray<ModelModality>;
+  outputModalities?: ReadonlyArray<ModelModality>;
+  supportsReasoning?: boolean;
+  supportsToolCalls?: boolean;
+  supportsAttachments?: boolean;
 }): ModelCapabilities {
   return {
     optionDescriptors: input.optionDescriptors.map(cloneDescriptor),
+    ...(input.inputModalities ? { inputModalities: [...input.inputModalities] } : {}),
+    ...(input.outputModalities ? { outputModalities: [...input.outputModalities] } : {}),
+    ...(input.supportsReasoning !== undefined
+      ? { supportsReasoning: input.supportsReasoning }
+      : {}),
+    ...(input.supportsToolCalls !== undefined
+      ? { supportsToolCalls: input.supportsToolCalls }
+      : {}),
+    ...(input.supportsAttachments !== undefined
+      ? { supportsAttachments: input.supportsAttachments }
+      : {}),
   };
 }
 

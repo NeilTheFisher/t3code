@@ -12,6 +12,7 @@ import type { ProviderOptionDescriptor, ProviderOptionSelection } from "@t3tools
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import type { ServerConfig as T3ServerConfig } from "@t3tools/contracts/server";
 import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@t3tools/contracts/settings";
 import {
   modelFavoriteChanges,
@@ -125,6 +126,64 @@ import { formatProviderUpdateRequiredNotice } from "@t3tools/client-runtime/prov
 import type { MessageResolver } from "../../i18n/messages";
 
 /** Keep measured size changes stable; let catalog mutations return underflowing filtered lists to the top. */
+
+// Blocks in-thread model changes for providers that cannot resume their own
+// thread with a different model (`requiresNewThreadForModelChange`). Selecting
+// a *different* provider instance is never blocked: the server treats that as
+// a handoff and starts a fresh provider session with the prior conversation
+// replayed as context. Mirrors `getStartedThreadModelChangeBlockReason` in
+// `apps/web/src/components/ChatView.logic.ts:585`.
+function getStartedThreadModelChangeBlockReason(input: {
+  providers: ReadonlyArray<
+    Pick<
+      import("@t3tools/contracts").ServerProvider,
+      "instanceId" | "requiresNewThreadForModelChange"
+    > &
+      Partial<Pick<import("@t3tools/contracts").ServerProvider, "driver" | "continuation">>
+  >;
+  hasStartedSession: boolean;
+  currentModelSelection: ModelSelection;
+  nextModelSelection: ModelSelection;
+}): { title: string; description: string } | null {
+  if (!input.hasStartedSession) {
+    return null;
+  }
+  const currentProvider = input.providers.find(
+    (snapshot) => snapshot.instanceId === input.currentModelSelection.instanceId,
+  );
+  const nextProvider = input.providers.find(
+    (snapshot) => snapshot.instanceId === input.nextModelSelection.instanceId,
+  );
+
+  if (input.currentModelSelection.instanceId !== input.nextModelSelection.instanceId) {
+    const sameDriver =
+      currentProvider?.driver !== undefined && currentProvider.driver === nextProvider?.driver;
+    const currentKey = currentProvider?.continuation?.groupKey ?? null;
+    const nextKey = nextProvider?.continuation?.groupKey ?? null;
+    const sameContinuation = currentKey !== null && currentKey === nextKey;
+    if (!sameDriver || !sameContinuation) {
+      return null;
+    }
+  } else if (input.currentModelSelection.model === input.nextModelSelection.model) {
+    return null;
+  }
+
+  if (
+    currentProvider?.requiresNewThreadForModelChange !== true &&
+    nextProvider?.requiresNewThreadForModelChange !== true
+  ) {
+    return null;
+  }
+  return {
+    title: "Start a new chat to change models",
+    description: "This provider does not allow switching models after a conversation has started.",
+  };
+}
+
+/**
+ * Keep measured row changes stable, but let catalog mutations use the list's
+ * native bounds so a filtered catalog that underflows returns to the top.
+ */
 const THREAD_SETTINGS_MAINTAIN_VISIBLE_CONTENT_POSITION = {
   data: false,
   size: true,
@@ -302,6 +361,8 @@ type ThreadSettingsSessionProps = {
   readonly onUpdateOptionSelections: (selections: ReadonlyArray<ProviderOptionSelection>) => void;
   readonly runtimeMode: RuntimeMode;
   readonly onUpdateRuntimeMode: (mode: RuntimeMode) => void;
+  readonly serverConfig?: T3ServerConfig | null;
+  readonly hasStartedSession?: boolean;
 };
 
 /** The composer draft the sheet edits: the thread's own, or a queued message being edited. */
@@ -568,6 +629,31 @@ function ThreadSettingsSessionProvider(
     }
     props.onClose();
   };
+  const pressModel = useCallback(
+    (option: ModelOption) => {
+      if (props.serverConfig && props.hasStartedSession && props.selectedModel) {
+        const blockReason = getStartedThreadModelChangeBlockReason({
+          providers: props.serverConfig.providers,
+          hasStartedSession: props.hasStartedSession,
+          currentModelSelection: props.selectedModel,
+          nextModelSelection: option.selection,
+        });
+        if (blockReason) {
+          Alert.alert(blockReason.title, blockReason.description);
+          return;
+        }
+      }
+      void Haptics.selectionAsync();
+      setPendingModel((current) =>
+        pendingModelAfterPress({
+          current,
+          pressed: option,
+          pressedIsApplied: isApplied(option),
+        }),
+      );
+    },
+    [isApplied, props.hasStartedSession, props.selectedModel, props.serverConfig],
+  );
 
   const environmentId = props.environmentId;
   // Like the web picker's open tab: scanning every provider would spawn a probe per provider.
