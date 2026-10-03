@@ -142,6 +142,11 @@ import { OpenCode2ProviderCapabilities } from "../capabilities.ts";
 type EventOf<T extends OpenCodeEvent["type"]> = Extract<OpenCodeEvent, { readonly type: T }>;
 type Tokens = EventOf<"session.step.ended">["data"]["tokens"];
 
+/** The context size one step's tokens report, the same shape the meter reads. */
+const usedTokensOf = (tokens: Tokens): number =>
+  tokens.input + tokens.cache.read + tokens.cache.write + tokens.output;
+
+/** What a turn reports against: a run's own turn, or a subagent session's runless one. */
 interface TurnOwner {
   readonly appThread: OrchestrationV2AppThread;
   readonly threadId: OrchestrationV2AppThread["id"];
@@ -182,7 +187,18 @@ interface ActiveTurn {
   readonly models: Set<string>;
   lastStep: Tokens | undefined;
   before: string | null | undefined;
-  compaction: { readonly nativeId: string; readonly startedAt: DateTime.Utc } | undefined;
+  /**
+   * The compaction running in this turn, `/compact` or OpenCode's own when the
+   * context fills, and the step it followed so the item can report the context
+   * it replaced.
+   */
+  compaction:
+    | {
+        readonly nativeId: string;
+        readonly startedAt: DateTime.Utc;
+        beforeTokens: Tokens | undefined;
+      }
+    | undefined;
   compactions: number;
   todoPlanId: PlanId | undefined;
   retry:
@@ -1691,6 +1707,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       turn: ActiveTurn,
       status: "running" | "completed" | "failed" | "interrupted",
       summary?: string,
+      counts?: { readonly beforeTokenCount?: number; readonly afterTokenCount?: number },
     ) {
       const compaction = turn.compaction;
       if (compaction === undefined) return;
@@ -1721,6 +1738,12 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
                   ? "Compaction failed"
                   : "Compaction interrupted",
           ...(summary === undefined || summary.length === 0 ? {} : { summary }),
+          ...(counts?.beforeTokenCount === undefined
+            ? {}
+            : { beforeTokenCount: counts.beforeTokenCount }),
+          ...(counts?.afterTokenCount === undefined
+            ? {}
+            : { afterTokenCount: counts.afterTokenCount }),
         },
       });
       // The pre-compaction step would otherwise settle the turn as its newest usage.
@@ -1817,6 +1840,22 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         providerTurn,
         ...(providerTurn.completedAt === null ? {} : retainedRequestsOf(turn)),
       });
+
+    /**
+     * Publishes the turn's live context size after a step, so the composer meter
+     * moves as the turn runs instead of only when it ends.
+     */
+    const emitLiveTurnUsage = Effect.fnUntraced(function* (turn: ActiveTurn) {
+      const tokens = turn.lastStep;
+      if (tokens === undefined) return;
+      const window = windowOf(turn.input.runtimePolicy.cwd, turn.input.modelSelection.model);
+      yield* emitProviderTurn(turn, {
+        ...turn.providerTurn,
+        status: "running",
+        completedAt: null,
+        tokenUsage: stepTokenUsage(tokens, window, yield* DateTime.now),
+      });
+    });
 
     const makeTurn = (
       owner: TurnOwner,
@@ -3248,10 +3287,29 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           turn.compaction = {
             nativeId: `${turn.providerTurn.id}:compaction:${turn.compactions++}`,
             startedAt: yield* DateTime.now,
+            beforeTokens: turn.lastStep,
           };
           return yield* emitCompaction(state, turn, "running");
-        case "session.compaction.ended":
-          return yield* emitCompaction(state, turn, "completed", event.data.text);
+        case "session.compaction.ended": {
+          const beforeTokens = turn.compaction?.beforeTokens;
+          const endTokens = event.data.tokens;
+          const before = beforeTokens === undefined ? undefined : usedTokensOf(beforeTokens);
+          // OpenCode does not report the context it keeps after compacting, so
+          // only a compaction report below the context it replaced proves a
+          // drop; anything else is the summarizer's read, which the next step
+          // corrects.
+          const afterTokens =
+            before !== undefined && endTokens !== undefined && usedTokensOf(endTokens) <= before
+              ? endTokens
+              : undefined;
+          if (afterTokens !== undefined) turn.lastStep = afterTokens;
+          yield* emitCompaction(state, turn, "completed", event.data.text, {
+            ...(before === undefined ? {} : { beforeTokenCount: before }),
+            ...(afterTokens === undefined ? {} : { afterTokenCount: usedTokensOf(afterTokens) }),
+          });
+          if (afterTokens !== undefined) yield* emitLiveTurnUsage(turn);
+          return;
+        }
         case "session.compaction.failed":
           return yield* emitCompaction(state, turn, "failed");
         case "session.step.started":
@@ -3277,10 +3335,8 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
             yield* startModelRefresh(directoryOf(turn.input.runtimePolicy.cwd));
           }
           // A long turn, like a subagent's only one, would otherwise show no context usage until it ends.
-          return yield* emitProviderTurn(turn, {
-            ...turn.providerTurn,
-            tokenUsage: stepTokenUsage(tokens, stepWindow, yield* DateTime.now),
-          });
+          yield* emitLiveTurnUsage(turn);
+          return;
         }
         case "session.retry.scheduled":
           return yield* updateRetry(state, turn, event.data, event.data.at - event.created);
