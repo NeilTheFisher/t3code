@@ -33,6 +33,7 @@ export function openCodeToolOutput(
     ? output
     : { content: [...(output ? [{ type: "text", text: output }] : []), ...images] };
 }
+import { extractToolFileChanges } from "@t3tools/provider-core/server/DiffUtils";
 
 // Search results stay on the timeline wire, so keep their text a preview.
 const SEARCH_PREVIEW_MAX_CHARS = 8_000;
@@ -382,17 +383,28 @@ export function openCodeToolTurnItem(
       const oldStr = recordText(input, "oldString", "oldText");
       const newStr = recordText(input, "newString", "content", "newText");
       const filePatches = openCodeFilePatches(tool.completedMetadata);
+      const filePath = recordString(input, "filePath", "path", "file");
       const diffStr =
         recordString(tool.completedMetadata, "diff", "patch") ??
         filePatches.diffStr ??
         (base.status === "failed" && output?.trim() ? output : undefined);
       const isPatch = tool.name === "apply_patch" || tool.name === "patch";
       const files = isPatch ? patchChanges(tool.completedMetadata) : [];
+      const extracted =
+        files.length === 0
+          ? (extractToolFileChanges(tool.name, input) ?? []).map((change) => ({
+              operation: "edit" as const,
+              path: change.path,
+              ...(change.diff.length === 0 ? {} : { patch: change.diff }),
+            }))
+          : [];
+      const changeList = [...files, ...extracted];
       // Clients read the diff of a lone add or delete change as raw file contents.
-      const lone = files.length === 1 && ["add", "delete"].includes(files[0]?.operation ?? "");
-      const changes = lone ? [] : files;
+      const lone =
+        changeList.length === 1 && ["add", "delete"].includes(changeList[0]?.operation ?? "");
+      const changes = lone ? [] : changeList;
       const operation = lone
-        ? files[0]?.operation === "add"
+        ? changeList[0]?.operation === "add"
           ? "create"
           : "delete"
         : (filePatches.operation ??
@@ -401,8 +413,9 @@ export function openCodeToolTurnItem(
         ...base,
         type: "file_change",
         fileName:
-          recordString(input, "filePath", "path", "file") ??
+          filePath ??
           files[0]?.path ??
+          changeList[0]?.path ??
           filePatches.path ??
           (isPatch && (base.status === "running" || base.status === "failed")
             ? singlePatchPath(input)
