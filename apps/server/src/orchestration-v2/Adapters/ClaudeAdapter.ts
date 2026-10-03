@@ -60,6 +60,7 @@ import {
   type ClaudeModelLedger,
 } from "../../provider/ClaudeTurnTokenUsage.ts";
 import { toMcpElicitationResponse } from "../../provider/CodexMcpElicitation.ts";
+import { extractClaudeFileChanges } from "@t3tools/provider-core/server/DiffUtils";
 import {
   type CanUseTool,
   type ElicitationRequest,
@@ -4567,6 +4568,17 @@ function fileNameFromClaudeTool(toolName: string, input: ClaudeNativeToolInput):
   );
 }
 
+function claudeFileChangePatches(
+  toolName: string,
+  input: ClaudeNativeToolInput,
+): ReadonlyArray<{ path: string; patch: string }> | undefined {
+  if (input.type !== "record") return undefined;
+  return extractClaudeFileChanges(toolName, input.value)?.map((change) => ({
+    path: change.path,
+    patch: change.diff,
+  }));
+}
+
 type ClaudeNativeToolOutput =
   | {
       readonly type: "none";
@@ -8644,6 +8656,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 : input.classification.normalizedName === "webfetch"
                   ? claudeWebFetchOutputText(input.output)
                   : claudeNativeToolOutputText(input.output);
+          const fileChangePatches =
+            itemType === "file_change"
+              ? claudeFileChangePatches(input.toolName, input.toolInput)
+              : undefined;
           const turnItem: OrchestrationV2TurnItem =
             itemType === "command_execution"
               ? {
@@ -8663,6 +8679,15 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                       input.output,
                     ),
                     ...(outputText.length === 0 ? {} : { diffStr: outputText }),
+                    ...(fileChangePatches === undefined || fileChangePatches.length === 0
+                      ? {}
+                      : {
+                          changes: fileChangePatches.map((change) => ({
+                            operation: "edit",
+                            path: change.path,
+                            ...(change.patch.length === 0 ? {} : { patch: change.patch }),
+                          })),
+                        }),
                   }
                 : itemType === "web_search"
                   ? {
