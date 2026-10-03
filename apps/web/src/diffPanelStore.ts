@@ -308,10 +308,15 @@ export const useDiffPanelSessionStore = create<DiffPanelSessionStoreState>()((se
 export function selectThreadDiffPanelSelection(
   state: Pick<DiffPanelStoreState, "byThreadKey" | "defaultScope">,
   ref: ScopedThreadRef | null | undefined,
+  hasWorkingTreeChanges = false,
 ): DiffPanelSelection {
   const fallback = DEFAULT_SELECTIONS[state.defaultScope] ?? DEFAULT_SELECTIONS.branch;
   if (!ref) return fallback;
-  return state.byThreadKey[scopedThreadKey(ref)] ?? fallback;
+  const saved = state.byThreadKey[scopedThreadKey(ref)];
+  if (saved) return saved;
+  return hasWorkingTreeChanges && state.defaultScope === "branch"
+    ? DEFAULT_SELECTIONS.unstaged
+    : fallback;
 }
 
 export function selectThreadBranchBaseRef(
