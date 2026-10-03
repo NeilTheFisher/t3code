@@ -33,6 +33,7 @@ const RIGHT_PANEL_KINDS = [
   "thread",
   "linked-thread",
   "workflow-run",
+  "webpage",
 ] as const;
 export type RightPanelKind = (typeof RIGHT_PANEL_KINDS)[number];
 
@@ -91,6 +92,7 @@ export type RightPanelSurface =
       revealUrl?: string;
       detailTab?: PullRequestDetailTab;
     }
+  /** The thread's linked pull requests, one singleton tab beside any number of `pull-request` tabs. */
   | { id: "pull-requests"; kind: "pull-requests" }
   | { id: "subagents"; kind: "subagents" }
   /**
@@ -122,7 +124,8 @@ export type RightPanelSurface =
       environmentId: string;
       runId: string;
       title: string;
-    };
+    }
+  | { id: "webpage"; kind: "webpage"; url: string | null };
 
 export type ThreadSurface = { id: `thread:${string}`; kind: "thread"; threadId: ThreadId };
 
@@ -229,6 +232,8 @@ interface RightPanelStoreState {
   ) => void;
   renameDevice: (ref: ScopedThreadRef, surfaceId: string, title: string, fallback: string) => void;
   openBrowser: (ref: ScopedThreadRef, tabId: string | null) => void;
+  openWebPage: (ref: ScopedThreadRef) => void;
+  setWebPageUrl: (ref: ScopedThreadRef, url: string | null) => void;
   openFile: (
     ref: ScopedThreadRef,
     relativePath: string,
@@ -350,6 +355,7 @@ const singletonSurface = (
     | "thread"
     | "linked-thread"
     | "workflow-run"
+    | "webpage"
   >,
 ): RightPanelSurface => {
   switch (kind) {
@@ -371,6 +377,12 @@ const browserSurface = (tabId: string | null): RightPanelSurface =>
     ? { id: `browser:${tabId}`, kind: "preview", resourceId: tabId }
     : { id: "browser:new", kind: "preview", resourceId: null };
 
+const webPageSurface = (url: string | null): RightPanelSurface => ({
+  id: "webpage",
+  kind: "webpage",
+  url,
+});
+
 type FileSurface = Extract<RightPanelSurface, { kind: "file" }>;
 
 export function isPreviewFileSurface(
@@ -387,7 +399,6 @@ function normalizeWorkspaceFilePath(requestedPath: string): string {
     ? requestedPath
     : requestedPath.replace(/\/+$/, "") || requestedPath;
 }
-
 const fileSurface = (
   relativePath: string,
   revealLine: number | null,
@@ -420,6 +431,21 @@ const terminalSurface = (terminalId: string): RightPanelSurface => ({
 });
 
 export type PullRequestSurface = Extract<RightPanelSurface, { kind: "pull-request" }>;
+
+/**
+ * Update a pull-request tab status map, returning the same reference when
+ * nothing changed so callers can skip a re-render.
+ */
+export function updatePullRequestTabStatus<Status extends { state: unknown; isDraft: boolean }>(
+  statuses: Readonly<Record<string, Status>>,
+  surfaceId: string,
+  status: Status,
+): Readonly<Record<string, Status>> {
+  return statuses[surfaceId]?.state === status.state &&
+    statuses[surfaceId]?.isDraft === status.isDraft
+    ? statuses
+    : { ...statuses, [surfaceId]: status };
+}
 
 export function pullRequestSurfaceId(target: {
   environmentId?: string;
@@ -1125,6 +1151,10 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
               const existing = current.surfaces.find((surface) => surface.kind === "preview");
               return upsertSurface(current, existing ?? browserSurface(null));
             }
+            if (kind === "webpage") {
+              const existing = current.surfaces.find((surface) => surface.kind === "webpage");
+              return upsertSurface(current, existing ?? webPageSurface(null));
+            }
             return upsertSurface(current, singletonSurface(kind));
           }),
         ),
@@ -1213,6 +1243,22 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
                     title: title.trim() || surface.target?.name || fallback,
                   }
                 : surface,
+            ),
+          })),
+        ),
+      openWebPage: (ref) =>
+        set((state) =>
+          userAction(state, scopedThreadKey(ref), (current) => {
+            const existing = current.surfaces.find((surface) => surface.kind === "webpage");
+            return upsertSurface(current, existing ?? webPageSurface(null));
+          }),
+        ),
+      setWebPageUrl: (ref, url) =>
+        set((state) =>
+          userAction(state, scopedThreadKey(ref), (current) => ({
+            ...current,
+            surfaces: current.surfaces.map((surface) =>
+              surface.kind === "webpage" ? { ...surface, url } : surface,
             ),
           })),
         ),
