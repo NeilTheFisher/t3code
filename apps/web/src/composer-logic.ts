@@ -156,6 +156,8 @@ export function expandCollapsedComposerCursor(
   return expandedCursor;
 }
 
+const isInlineTokenSegment = (segment: ComposerPromptSegment): boolean => segment.type !== "text";
+
 function collapsedSegmentLength(segment: ComposerPromptSegment): number {
   if (segment.type === "text") {
     return segment.text.length;
@@ -187,6 +189,34 @@ export function clampCollapsedComposerCursor(
     splitPromptIntoComposerSegments(text),
     cursorInput,
   );
+}
+
+export function isCollapsedCursorAdjacentToInlineToken(
+  text: string,
+  cursorInput: number,
+  direction: "left" | "right",
+): boolean {
+  const segments = splitPromptIntoComposerSegments(text);
+  if (!segments.some(isInlineTokenSegment)) {
+    return false;
+  }
+
+  const cursor = clampCollapsedComposerCursorForSegments(segments, cursorInput);
+  let collapsedOffset = 0;
+
+  for (const segment of segments) {
+    if (isInlineTokenSegment(segment)) {
+      if (direction === "left" && cursor === collapsedOffset + 1) {
+        return true;
+      }
+      if (direction === "right" && cursor === collapsedOffset) {
+        return true;
+      }
+    }
+    collapsedOffset += collapsedSegmentLength(segment);
+  }
+
+  return false;
 }
 
 export function collapseExpandedComposerCursor(
