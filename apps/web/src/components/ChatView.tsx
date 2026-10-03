@@ -184,6 +184,10 @@ import { composerRequiresModifier, formatAssistantCitationForComposer } from "..
 import {
   deriveTimelineEntriesFromVisibleTurnItems,
   derivePhase,
+  deriveTimelineEntriesFromVisibleTurnItemsWithState,
+  mergeModelChangeNotices,
+  deriveModelChangeNotices,
+  selectHandoffImageResources,
   deriveActiveWorkStartedAt,
   deriveCanInterruptRunningThread,
   findLatestTaskList,
@@ -1875,6 +1879,25 @@ export default function ChatView(props: ChatViewProps) {
   });
   const timelineMessages = timelineEntries.flatMap((entry) =>
     entry.kind === "message" ? [entry.message] : [],
+  const modelChangeNotices = useMemo(
+    () =>
+      serverProjection === null
+        ? []
+        : deriveModelChangeNotices(serverProjection.runs, (instanceId, model) => {
+            const provider = providerStatuses.find((status) => status.instanceId === instanceId);
+            const matched = provider?.models.find((candidate) => candidate.slug === model);
+            return matched ? getTriggerDisplayModelName(matched) : null;
+          }),
+    [serverProjection, providerStatuses],
+  );
+  const serverTimelineEntriesWithNotices = useMemo(
+    () => mergeModelChangeNotices(serverTimelineEntries, modelChangeNotices),
+    [serverTimelineEntries, modelChangeNotices],
+  );
+  const timelineEntries = isServerThread ? serverTimelineEntriesWithNotices : draftTimelineEntries;
+  const timelineMessages = useMemo(
+    () => timelineEntries.flatMap((entry) => (entry.kind === "message" ? [entry.message] : [])),
+    [timelineEntries],
   );
   const displayedTimelineKey = activeThreadKey ?? routeThreadKey;
   const displayedThreadRef = parseScopedThreadKey(displayedTimelineKey);
