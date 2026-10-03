@@ -224,6 +224,250 @@ it.effect.each([
   }),
 );
 
+it.effect("distinguishes malformed remote failures", () =>
+  Effect.gen(function* () {
+    const broker = yield* makeBroker;
+    const requests = requestsFrom(yield* broker.connect(makeHost()));
+    yield* Stream.runForEach(requests, (request) =>
+      broker.respond({
+        clientId: "client-1",
+        connectionId: request.connectionId,
+        requestId: request.requestId,
+        ok: false,
+      }),
+    ).pipe(Effect.forkScoped);
+    yield* Effect.yieldNow;
+
+    const error = yield* broker
+      .invoke<void>({ scope, operation: "status", input: {}, timeoutMs: 2_000 })
+      .pipe(Effect.flip);
+
+    expect(error).toBeInstanceOf(PreviewAutomationMalformedResponseError);
+    expect(error).toMatchObject({
+      operation: "status",
+      environmentId: scope.environmentId,
+      threadId: scope.thread.threadId,
+      providerSessionId: scope.thread.providerSessionId,
+      providerInstanceId: scope.thread.providerInstanceId,
+      clientId: "client-1",
+      requestId: "preview-0",
+      timeoutMs: 2_000,
+    });
+  }),
+);
+
+it.effect("reports the capture deadline and pending stage instead of the request timeout", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const broker = yield* makeBroker;
+      const connected = yield* Deferred.make<void>();
+      const requests = requestsFrom(
+        (yield* broker.connect(makeHost())).pipe(
+          Stream.tap((event) =>
+            event.type === "connected" ? Deferred.succeed(connected, undefined) : Effect.void,
+          ),
+        ),
+      );
+      yield* Stream.runForEach(requests, (request) =>
+        broker.respond({
+          clientId: "client-1",
+          connectionId: request.connectionId,
+          requestId: request.requestId,
+          ok: false,
+          error: {
+            _tag: "PreviewAutomationTimeoutError",
+            message: "Snapshot capture did not complete.",
+            detail: { timeoutMs: 10_000, pendingStages: ["screenshot"] },
+          },
+        }),
+      ).pipe(Effect.forkScoped);
+      yield* Deferred.await(connected);
+      const error = yield* broker
+        .invoke<void>({ scope, operation: "snapshot", input: {} })
+        .pipe(Effect.flip);
+      expect(error).toMatchObject({ timeoutMs: 10_000, pendingStages: ["screenshot"] });
+      expect(error.message).toBe(
+        "Preview automation snapshot timed out after 10000ms. Waiting for: screenshot.",
+      );
+    }),
+  ),
+);
+
+it.effect("rejects calls when no connected host exists", () =>
+  Effect.gen(function* () {
+    const broker = yield* makeBroker;
+    const error = yield* broker
+      .invoke<void>({ scope, operation: "status", input: {} })
+      .pipe(Effect.flip);
+
+    expect(error).toBeInstanceOf(PreviewAutomationNoAvailableHostError);
+    expect(error).toMatchObject({
+      operation: "status",
+      environmentId: scope.environmentId,
+      threadId: scope.thread.threadId,
+      providerSessionId: scope.thread.providerSessionId,
+      providerInstanceId: scope.thread.providerInstanceId,
+      availability: "no-host-connected",
+    });
+  }),
+);
+
+it.effect("diagnoses hosts connected for other environments or missing operations", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const broker = yield* makeBroker;
+      const otherEnvironment = requestsFrom(
+        yield* broker.connect(
+          makeHost({
+            clientId: "client-other",
+            environmentId: EnvironmentId.make("environment-2"),
+          }),
+        ),
+      );
+      yield* Stream.runDrain(otherEnvironment).pipe(Effect.forkScoped);
+      yield* Effect.yieldNow;
+
+      const mismatch = yield* broker
+        .invoke<void>({ scope, operation: "status", input: {} })
+        .pipe(Effect.flip);
+      expect(mismatch).toBeInstanceOf(PreviewAutomationNoAvailableHostError);
+      expect(mismatch).toMatchObject({ availability: "environment-mismatch" });
+
+      const statusOnly = requestsFrom(
+        yield* broker.connect(makeHost({ supportedOperations: ["status"] })),
+      );
+      yield* Stream.runDrain(statusOnly).pipe(Effect.forkScoped);
+      yield* Effect.yieldNow;
+
+      const unsupported = yield* broker
+        .invoke<void>({ scope, operation: "navigate", input: {} })
+        .pipe(Effect.flip);
+      expect(unsupported).toBeInstanceOf(PreviewAutomationNoAvailableHostError);
+      expect(unsupported).toMatchObject({ availability: "operation-unsupported" });
+    }),
+  ),
+);
+
+it.effect("waits for a host to connect within the grace window", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const broker = yield* makeBroker;
+      const fiber = yield* broker
+        .invoke<{ available: boolean }>({
+          scope,
+          operation: "status",
+          input: {},
+          waitForHostMs: 5_000,
+        })
+        .pipe(Effect.forkScoped);
+      yield* TestClock.adjust("1 second");
+
+      const requests = requestsFrom(yield* broker.connect(makeHost()));
+      yield* Stream.runForEach(requests, (request) =>
+        broker.respond({
+          clientId: "client-1",
+          connectionId: request.connectionId,
+          requestId: request.requestId,
+          ok: true,
+          result: { available: true },
+        }),
+      ).pipe(Effect.forkScoped);
+      yield* TestClock.adjust("1 second");
+
+      const result = yield* Fiber.join(fiber);
+      expect(result).toEqual({ available: true });
+    }),
+  ),
+);
+
+it.effect("fails with a diagnosis when no host connects before the grace window ends", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const broker = yield* makeBroker;
+      const fiber = yield* broker
+        .invoke<void>({ scope, operation: "status", input: {}, waitForHostMs: 5_000 })
+        .pipe(Effect.flip, Effect.forkScoped);
+      yield* TestClock.adjust("6 seconds");
+      const error = yield* Fiber.join(fiber);
+      expect(error).toBeInstanceOf(PreviewAutomationNoAvailableHostError);
+      expect(error).toMatchObject({ availability: "no-host-connected" });
+    }),
+  ),
+);
+
+it.effect("does not create host state from focus updates without a live stream", () =>
+  Effect.gen(function* () {
+    const broker = yield* makeBroker;
+    yield* broker.focusHost({
+      clientId: "client-1",
+      environmentId: scope.environmentId,
+      connectionId: "connection-missing",
+      focused: true,
+    });
+
+    const error = yield* broker
+      .invoke<void>({ scope, operation: "status", input: {} })
+      .pipe(Effect.flip);
+    expect(error).toBeInstanceOf(PreviewAutomationNoAvailableHostError);
+  }),
+);
+
+it.effect("removes host availability when the authoritative request stream disconnects", () =>
+  Effect.gen(function* () {
+    const broker = yield* makeBroker;
+    const requests = requestsFrom(yield* broker.connect(makeHost()));
+    const beforeAcquisition = yield* broker
+      .invoke<void>({ scope, operation: "status", input: {} })
+      .pipe(Effect.flip);
+    expect(beforeAcquisition).toBeInstanceOf(PreviewAutomationNoAvailableHostError);
+
+    const consumer = yield* Stream.runDrain(requests).pipe(Effect.forkScoped);
+    yield* Effect.yieldNow;
+    yield* Fiber.interrupt(consumer);
+
+    const error = yield* broker
+      .invoke<void>({ scope, operation: "status", input: {} })
+      .pipe(Effect.flip);
+    expect(error).toBeInstanceOf(PreviewAutomationNoAvailableHostError);
+  }),
+);
+
+it.effect("routes requests for background threads through an environment-level host", () =>
+  Effect.gen(function* () {
+    const broker = yield* makeBroker;
+    const backgroundThreadId = ThreadId.make("thread-background");
+    const requests = requestsFrom(yield* broker.connect(makeHost()));
+    let routedThreadId: string | undefined;
+    yield* Stream.runForEach(requests, (request) => {
+      routedThreadId = request.threadId;
+      return broker.respond({
+        clientId: "client-1",
+        connectionId: request.connectionId,
+        requestId: request.requestId,
+        ok: true,
+        result: "background",
+      });
+    }).pipe(Effect.forkScoped);
+    yield* Effect.yieldNow;
+
+    const result = yield* broker.invoke<string>({
+      scope: {
+        ...scope,
+        thread: {
+          ...scope.thread,
+          threadId: backgroundThreadId,
+          providerSessionId: "provider-session-background",
+        },
+      },
+      operation: "status",
+      input: {},
+    });
+
+    expect(result).toBe("background");
+    expect(routedThreadId).toBe(backgroundThreadId);
+  }),
+);
+
 it.effect("never routes a provider session to a host from another environment", () =>
   Effect.gen(function* () {
     const broker = yield* makeBroker;
