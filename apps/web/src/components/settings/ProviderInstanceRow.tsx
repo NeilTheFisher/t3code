@@ -4,6 +4,7 @@ import { useMessages } from "gt-react";
 import { ArrowUpCircleIcon } from "lucide-react";
 
 import { cn } from "../../lib/utils";
+import { ProviderUsageSummary } from "../providerUsage/ProviderUsageRows";
 import {
   type ProjectOverrideControl,
   providerInstanceView,
@@ -46,6 +47,10 @@ export function ProviderInstanceRow({
   const m = useMessages();
   const { name, enabled, tone, summary, version, versionLabel, hasCompatibilityWarning } =
     providerInstanceView({ instance, provider, projectOverride, isUpdateDispatching }, m);
+  const usageLimits =
+    enabled && provider?.usageLimits && provider.usageLimits.windows.length > 0
+      ? provider.usageLimits
+      : undefined;
   // Next to a green dot, the plan alone says it is signed in.
   const plan = version.progress === null ? summary.account : undefined;
   const versionWarning = version.problem !== null || hasCompatibilityWarning;
@@ -113,6 +118,11 @@ export function ProviderInstanceRow({
             <span className="min-w-0 truncate">{version.progress ?? summary.headline}</span>
           )}
         </span>
+        {usageLimits ? (
+          <span className="mt-0.5 block min-w-0 truncate">
+            <ProviderUsageSummary usageLimits={usageLimits} />
+          </span>
+        ) : null}
       </span>
     </button>
   );
