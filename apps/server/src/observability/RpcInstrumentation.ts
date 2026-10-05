@@ -92,6 +92,15 @@ const RPC_AGGREGATES = {
   [WS_METHODS.threadHandoffCancel]: "threadHandoff",
   [WS_METHODS.threadHandoffAdopt]: "threadHandoff",
   [WS_METHODS.serverUpdateSettings]: "server",
+  [WS_METHODS.voiceGetCredentialStatus]: "voice",
+  [WS_METHODS.voiceSetCredential]: "voice",
+  [WS_METHODS.voiceRemoveCredential]: "voice",
+  [WS_METHODS.voiceCreateSession]: "voice",
+  [WS_METHODS.voiceGetParallelCredentialStatus]: "voice",
+  [WS_METHODS.voiceSetParallelCredential]: "voice",
+  [WS_METHODS.voiceRemoveParallelCredential]: "voice",
+  [WS_METHODS.voiceSearchWeb]: "voice",
+  [WS_METHODS.voiceExtractWeb]: "voice",
   [WS_METHODS.serverSearchAcpRegistry]: "server",
   [WS_METHODS.serverPrepareAcpRegistryAgent]: "server",
   [WS_METHODS.serverUninstallAcpRegistryManagedBinary]: "server",
@@ -298,6 +307,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.subscribeServerConfig]: "server",
   [WS_METHODS.subscribeServerLifecycle]: "server",
   [WS_METHODS.subscribeAuthAccess]: "auth",
+  [WS_METHODS.subscribeBackgroundPolicy]: "server",
 } as const satisfies Readonly<Record<WsRpcMethod, string>>;
 
 /** Every RPC method name. A method tag outside this set is not a name from the code. */
