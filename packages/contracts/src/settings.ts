@@ -81,23 +81,6 @@ import {
   McpServers,
 } from "./agentTools.ts";
 
-// ── Userscripts ──────────────────────────────────────────────
-
-export const UserscriptType = Schema.Literals(["css", "javascript"]);
-export type UserscriptType = typeof UserscriptType.Type;
-
-export const Userscript = Schema.Struct({
-  id: Schema.String,
-  name: TrimmedNonEmptyString,
-  code: Schema.String,
-  type: UserscriptType,
-  enabled: Schema.Boolean,
-  deviceId: Schema.String,
-});
-export type Userscript = typeof Userscript.Type;
-
-export const DEFAULT_USERSCRIPTS: Record<string, readonly Userscript[]> = {};
-
 export const TimestampFormat = Schema.Literals(["locale", "12-hour", "24-hour"]);
 export type TimestampFormat = typeof TimestampFormat.Type;
 const DEFAULT_TIMESTAMP_FORMAT: TimestampFormat = "locale";
@@ -1750,9 +1733,6 @@ export const ServerSettings = Schema.Struct({
   mcpServers: McpServers.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   /** Skill names hidden from every agent on this environment. */
   disabledSkills: DisabledSkills.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
-  userscripts: Schema.Record(Schema.String, Schema.Array(Userscript)).pipe(
-    Schema.withDecodingDefault(Effect.succeed({})),
-  ),
 });
 export type ServerSettings = typeof ServerSettings.Type;
 
@@ -2395,9 +2375,6 @@ export const ServerSettingsPatch = Schema.Struct({
    */
   mcpServers: Schema.optionalKey(Schema.Record(McpServerName, Schema.NullOr(McpServerConfig))),
   disabledSkills: Schema.optionalKey(DisabledSkills),
-  // Per-device userscripts. The client sends only its own device's entry;
-  // deepMerge preserves scripts from other devices.
-  userscripts: Schema.optionalKey(Schema.Record(Schema.String, Schema.Array(Userscript))),
 });
 export type ServerSettingsPatch = typeof ServerSettingsPatch.Type;
 
