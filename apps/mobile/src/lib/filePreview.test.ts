@@ -122,6 +122,11 @@ vi.mock("../components/ui/AppText", () => ({
   AppText: ({ children }: { children?: ReactNode }) => createElement("span", null, children),
 }));
 vi.mock("../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
+vi.mock("../features/threads/MessageTtsButton", () => ({ MessageTtsButton: () => null }));
+vi.mock("../features/threads/messageTtsPlayback", () => ({
+  useThreadTtsNarration: () => null,
+  seekToBlock: () => {},
+}));
 vi.mock("../components/ui/Button", () => ({
   Button: (props: { label: string; onPress(): void; disabled?: boolean }) =>
     createElement("button", { onClick: props.onPress, disabled: props.disabled }, props.label),

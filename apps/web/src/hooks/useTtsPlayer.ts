@@ -7,14 +7,10 @@
  * `useAudioPlayerStore`, which the global mini-player also renders from.
  */
 import { useCallback } from "react";
-import { type MessageId } from "@t3tools/contracts";
+import { type MessageId, type ScopedThreadRef } from "@t3tools/contracts";
 import { useClientSettings } from "./useSettings";
 import { useAudioPlayerStore } from "~/audioPlayerStore";
-import {
-  markdownToSpokenText,
-  PARAGRAPH_PAUSE,
-  toSpokenParagraphs,
-} from "~/lib/markdownToSpokenText";
+import { markdownToSpokenText, toSpokenUnits } from "~/lib/markdownToSpokenText";
 import {
   convergeEstimatedDuration,
   estimateSpokenDuration,
@@ -74,18 +70,32 @@ interface EngineState {
   streamDone: boolean;
   /** Ctx time mapped to message-time 0. */
   baseTime: number;
+  /**
+   * Ctx time the next arriving chunk should play at. Chunks from a server that
+   * buffers a whole request arrive as a burst; without this they would all
+   * clamp to "now" and overlap. Kept in sync with `baseTime`.
+   */
+  nextStartTime: number;
   paused: boolean;
   /** Ctx time when playback was suspended, if paused. */
   pausedAt: number | null;
   rate: number;
-  /** Paragraph time spans [start, end) in message-time, by index. */
+  /** Spoken-unit time spans [start, end) in message-time, by index. */
   paragraphSpans: Array<{ start: number; end: number }>;
-  /** Character count of each spoken paragraph, for duration convergence. */
+  /** Character count of each spoken unit, for duration convergence. */
   spokenCharCounts: number[];
-  /** Characters whose synthesis has completed (paragraph granularity). */
+  /** Characters whose synthesis has completed (unit granularity). */
   synthesizedChars: number;
-  /** First paragraph index not yet fully synthesized. */
+  /** First spoken-unit index not yet fully synthesized. */
   nextParagraphIndex: number;
+  /**
+   * A seek past the synthesized extent, applied once synthesis reaches it, so
+   * "seek anywhere" works while synthesis catches up instead of clamping to the
+   * live edge.
+   */
+  pendingSeekTime: number | null;
+  /** A seek to a paragraph with no audio yet, applied when its audio arrives. */
+  pendingSeekParagraph: number | null;
 }
 
 let audioContext: AudioContext | null = null;
@@ -96,6 +106,18 @@ let engine: EngineState | null = null;
 let progressHandle: number | null = null;
 /** Opening words of each spoken paragraph, for DOM highlight matching. */
 let paragraphCues: string[] = [];
+/**
+ * Set by `startPlayback` while a narration is active: applies a speed change by
+ * dropping the unplayed tail and re-synthesizing it at the new rate. Cleared on
+ * teardown, so it is null whenever the engine is idle.
+ */
+let applyRateChange: ((rate: number) => void) | null = null;
+/**
+ * Set by `startPlayback` while a narration is active: seeks to a paragraph whose
+ * audio doesn't exist yet by synthesizing it immediately (out of order) instead
+ * of waiting for the sequential stream to reach it.
+ */
+let restartFromParagraph: ((index: number) => void) | null = null;
 
 /** Normalized text for cue matching: lowercase, whitespace collapsed. */
 function cueOf(paragraph: string): string {
@@ -162,6 +184,8 @@ function teardown(): void {
   stopSources();
   engine = null;
   paragraphCues = [];
+  applyRateChange = null;
+  restartFromParagraph = null;
   useAudioPlayerStore.getState().setActiveParagraph(null, null);
 }
 
@@ -179,13 +203,17 @@ function startProgressLoop(): void {
     const head = currentHead();
     store.setProgress(head, e.duration);
 
-    // Paragraph highlighting: the span containing the playback head.
-    const active = e.paragraphSpans.findIndex((span) => head >= span.start && head < span.end);
-    if ((store.activeParagraph ?? -1) !== active) {
-      store.setActiveParagraph(
-        active >= 0 ? active : null,
-        active >= 0 ? (paragraphCues[active] ?? null) : null,
-      );
+    // Paragraph highlighting: the span containing the playback head. Skipped
+    // while a seek is pending so it can't overwrite the highlight that was set
+    // optimistically on click, before the head reaches the target.
+    if (e.pendingSeekParagraph === null && e.pendingSeekTime === null) {
+      const active = e.paragraphSpans.findIndex((span) => head >= span.start && head < span.end);
+      if ((store.activeParagraph ?? -1) !== active) {
+        store.setActiveParagraph(
+          active >= 0 ? active : null,
+          active >= 0 ? (paragraphCues[active] ?? null) : null,
+        );
+      }
     }
 
     // Only settle when the stream is fully scheduled AND every source has
@@ -269,6 +297,9 @@ function rescheduleAt(head: number): number {
     });
   }
 
+  // The next streamed chunk must land after everything already scheduled here.
+  e.nextStartTime = e.baseTime + e.scheduledDuration;
+
   const s = useAudioPlayerStore.getState();
   s.setProgress(target, e.duration);
   if (!e.paused && progressHandle === null) {
@@ -286,11 +317,18 @@ function rescheduleAt(head: number): number {
 export function seekPlayback(seconds: number): void {
   const e = engine;
   if (e === null || !Number.isFinite(seconds)) return;
-  // The scrub bar is driven by the text-length estimate, which can exceed
-  // the synthesized-so-far extent while the stream is still filling. Seeking
-  // past the buffer would anchor the clock ahead of the arrival timeline
-  // and schedule later chunks at negative context times (which start()
-  // throws on); rescheduleAt clamps to the live edge.
+  // Seeking while paused resumes playback, so a click always plays.
+  if (useAudioPlayerStore.getState().status === "paused") togglePausePlayback();
+  // Seeking past the synthesized extent can't schedule yet: remember the target
+  // and jump to it once synthesis reaches it (rescheduleAt clamps to the live
+  // edge for now). This is what makes "seek anywhere" work while it fills in.
+  if (seconds > e.scheduledDuration) {
+    e.pendingSeekTime = seconds;
+    e.pendingSeekParagraph = null;
+    rescheduleAt(e.scheduledDuration);
+    return;
+  }
+  e.pendingSeekTime = null;
   rescheduleAt(seconds);
 }
 
@@ -308,37 +346,75 @@ export function setPlaybackVolume(position: number): void {
 }
 
 /**
- * Change synthesis speed. The server synthesizes faster speech at the same
- * pitch, so the speed applies from the next paragraph request onward; the
- * current paragraph finishes at its synthesized speed. Mid-playback speed
- * changes therefore take effect within a few seconds, glitch-free.
+ * Change synthesis speed. Pitch is preserved because speed is synthesis-side,
+ * so a mid-playback change cannot ride on the already-generated audio: while a
+ * narration is active it drops the current unit and the unplayed tail and
+ * re-synthesizes them at the new rate (see `handleRateChange` in
+ * `startPlayback`).
  */
 export function setPlaybackRate(rate: number): void {
-  const e = engine;
-  if (e !== null) {
-    e.rate = rate;
-    // Re-estimate the total with the new speed so the scrub bar rescales.
-    const remaining = e.spokenCharCounts.slice(e.nextParagraphIndex).reduce((a, b) => a + b, 0);
-    e.duration = convergeEstimatedDuration({
-      scheduled: e.scheduledDuration,
-      spokenCharsSynthesized: e.synthesizedChars,
-      remainingChars: remaining,
-      fallbackCharsPerSecond: TTS_CHARS_PER_SECOND,
-      speed: rate,
-    });
-    useAudioPlayerStore.getState().setProgress(currentHead(), e.duration);
+  if (applyRateChange !== null) {
+    applyRateChange(rate);
+  } else if (engine !== null) {
+    // Nothing is playing: remember the rate for the next narration.
+    engine.rate = rate;
   }
   useAudioPlayerStore.getState().setRate(rate);
+}
+
+/** Normalized opening words of each spoken unit of the active narration. */
+export function getActiveParagraphCues(): readonly string[] {
+  return paragraphCues;
+}
+
+/** Whether spoken unit `index` of the active narration has seekable audio yet. */
+export function canSeekToParagraph(index: number): boolean {
+  // A paragraph being synthesized on demand counts as seekable right away, so
+  // its cursor appears the moment it is clicked.
+  return engine?.paragraphSpans[index] !== undefined || engine?.pendingSeekParagraph === index;
+}
+
+/**
+ * Seek to the start of spoken unit `index` of the active narration. A unit with
+ * no audio yet is remembered and jumped to when its audio arrives.
+ */
+export function seekToParagraph(index: number): void {
+  const e = engine;
+  if (e === null) return;
+  if (useAudioPlayerStore.getState().status === "paused") togglePausePlayback();
+  // Reflect the seek immediately: highlight the clicked paragraph now, before
+  // its audio (and the progress loop) catches up. Skip when the cue is unknown,
+  // so we don't clear the store's cue and drop the highlight.
+  const cue = paragraphCues[index];
+  if (cue !== undefined) {
+    useAudioPlayerStore.getState().setActiveParagraph(index, cue);
+  }
+  const span = e.paragraphSpans[index];
+  if (span !== undefined) {
+    seekPlayback(span.start);
+    return;
+  }
+  // No audio for this paragraph yet: synthesize it now (out of order) rather
+  // than waiting for the sequential stream to reach it.
+  if (restartFromParagraph !== null) {
+    restartFromParagraph(index);
+  } else {
+    e.pendingSeekParagraph = index;
+    e.pendingSeekTime = null;
+  }
 }
 
 export interface PlayOptions {
   voice: string;
   serverUrl: string;
+  /** Synthesis speed for this narration, overriding the shared slider. */
+  speed?: number | undefined;
 }
 
 export async function startPlayback(
   id: MessageId,
   text: string,
+  threadRef: ScopedThreadRef | null,
   options: PlayOptions,
 ): Promise<void> {
   const store = useAudioPlayerStore.getState();
@@ -347,18 +423,26 @@ export async function startPlayback(
     return;
   }
 
-  const paragraphs = toSpokenParagraphs(text);
+  const units = toSpokenUnits(text);
   const spoken = markdownToSpokenText(text);
-  if (spoken.length === 0) {
+  // Playback is driven by `units`, so a message that flattens to a non-empty
+  // string of nothing but pauses (a lone code block or rule) still has no unit
+  // to synthesize. Guard on `units` or the player would spin on "loading"
+  // forever with no chunk ever scheduled.
+  if (units.length === 0) {
     useAudioPlayerStore.getState().setError("Nothing to read aloud.", id);
     return;
   }
-  paragraphCues = paragraphs.map(cueOf);
+  // teardown() clears `paragraphCues`, so the new cues must be assigned after
+  // it — assigning first left every cue null and suppressed all highlighting.
   teardown();
+  paragraphCues = units.map((unit) => cueOf(unit.text));
   const controller = new AbortController();
   abortController = controller;
-  const { volume, rate } = store;
-  store.setLoading(id, excerptTitle(spoken));
+  const { volume } = store;
+  // An agent utterance can carry its own speed; otherwise use the slider.
+  const rate = options.speed ?? store.rate;
+  store.setLoading(id, excerptTitle(spoken), threadRef);
   setPlaybackVolume(volume);
 
   const { ctx, gain } = ensureAudioGraph();
@@ -366,9 +450,8 @@ export async function startPlayback(
     await ctx.resume();
   }
   // Estimated up front from text length so the scrub bar is stable while
-  // streaming; converges on the exact extent as paragraphs synthesize.
-  const spokenCharCounts = paragraphs.map((p) => p.length);
-  const totalChars = spokenCharCounts.reduce((a, b) => a + b, 0);
+  // streaming; converges on the exact extent as units synthesize.
+  const spokenCharCounts = units.map((unit) => unit.text.length);
   engine = {
     playingMessageId: id,
     chunks: [],
@@ -376,6 +459,7 @@ export async function startPlayback(
     duration: estimateSpokenDuration(spoken, rate),
     streamDone: false,
     baseTime: ctx.currentTime + 0.05,
+    nextStartTime: ctx.currentTime + 0.05,
     paused: false,
     pausedAt: null,
     rate,
@@ -383,11 +467,15 @@ export async function startPlayback(
     spokenCharCounts,
     synthesizedChars: 0,
     nextParagraphIndex: 0,
+    pendingSeekTime: null,
+    pendingSeekParagraph: null,
   };
   const e = engine;
 
   /** Recompute the display duration estimate from synthesized evidence. */
   const refreshEstimate = () => {
+    // Let the highlight mark newly synthesized paragraphs clickable.
+    useAudioPlayerStore.getState().setSynthesizedParagraphs(e.nextParagraphIndex);
     if (e.streamDone) return;
     const remaining = spokenCharCounts.slice(e.nextParagraphIndex).reduce((a, b) => a + b, 0);
     e.duration = convergeEstimatedDuration({
@@ -400,31 +488,52 @@ export async function startPlayback(
     useAudioPlayerStore.getState().setProgress(currentHead(), e.duration);
   };
 
-  /** Schedule one PCM chunk for paragraph `paragraph` at the playback head. */
-  const scheduleArriving = (chunkPcm: ArrayBuffer, paragraph: number) => {
-    if (engine !== e) return;
+  /** Schedule one PCM chunk for spoken unit `unit` for worker `owner`. */
+  const scheduleArriving = (chunkPcm: ArrayBuffer, unit: number, owner: AbortController) => {
+    // A restarted worker can still deliver one last chunk after its abort;
+    // drop it so it cannot append old-speed audio behind the new timeline.
+    if (engine !== e || owner.signal.aborted) return;
     const buffer = pcmToAudioBuffer(ctx, chunkPcm);
     const at = e.scheduledDuration;
-    e.chunks.push({ buffer, at, paragraph });
+    e.chunks.push({ buffer, at, paragraph: unit });
 
-    const span = e.paragraphSpans[paragraph];
+    const span = e.paragraphSpans[unit];
     if (span === undefined) {
-      e.paragraphSpans[paragraph] = { start: at, end: at };
+      e.paragraphSpans[unit] = { start: at, end: at };
     }
     e.scheduledDuration += buffer.duration;
-    const cur = e.paragraphSpans[paragraph]!;
+    const cur = e.paragraphSpans[unit]!;
     cur.end = e.scheduledDuration;
 
+    // Chunks can arrive faster than they play (synthesis runs well ahead of
+    // realtime), so schedule each at its real-time slot but never before "now"
+    // or the previous chunk, then re-anchor the clock so later chunks keep that
+    // spacing instead of piling up at the same instant.
     const when = e.baseTime + at;
-    // After a seek to the live edge, `when` can land slightly in the
-    // past; clamp to now. Never hand start() a non-finite time.
-    const safeWhen = Number.isFinite(when) ? Math.max(ctx.currentTime, when) : ctx.currentTime;
-    if (!Number.isFinite(safeWhen)) return;
+    const now = ctx.currentTime;
+    let start = Number.isFinite(when) ? Math.max(when, now) : now;
+    if (start < e.nextStartTime) start = e.nextStartTime;
+    if (!Number.isFinite(start)) start = now;
+    if (start !== when && Number.isFinite(when)) e.baseTime = start - at;
+    e.nextStartTime = start + buffer.duration;
+
     const source = ctx.createBufferSource();
     source.buffer = buffer;
     source.connect(gain);
-    source.start(safeWhen);
-    scheduledSources.push({ source, startedAt: safeWhen, duration: buffer.duration });
+    source.start(start);
+    scheduledSources.push({ source, startedAt: start, duration: buffer.duration });
+
+    // A seek that was waiting for its audio to exist: jump now that it does.
+    if (e.pendingSeekParagraph !== null && unit >= e.pendingSeekParagraph) {
+      const target = e.pendingSeekParagraph;
+      e.pendingSeekParagraph = null;
+      const targetSpan = e.paragraphSpans[target];
+      if (targetSpan !== undefined) rescheduleAt(targetSpan.start);
+    } else if (e.pendingSeekTime !== null && e.scheduledDuration >= e.pendingSeekTime) {
+      const target = e.pendingSeekTime;
+      e.pendingSeekTime = null;
+      rescheduleAt(target);
+    }
 
     const s = useAudioPlayerStore.getState();
     if (s.status === "loading" || s.status === "waking") {
@@ -433,63 +542,140 @@ export async function startPlayback(
     }
   };
 
-  // Synthesize paragraphs sequentially; one stream runs at a time, starting
-  // the next paragraph's request only after the previous audio is fully
-  // scheduled (the GPU outpaces realtime manyfold, so this still starts
-  // playing after only the first paragraph's latency). Speed is synthesis-
-  // side: the server generates faster speech at the same pitch.
-  try {
-    for (let index = 0; index < paragraphs.length; index++) {
-      const paragraphText =
-        index === paragraphs.length - 1
-          ? paragraphs[index]!
-          : `${paragraphs[index]!} [pause:${PARAGRAPH_PAUSE}s]`;
-      if (paragraphText.replace(/\[pause:[\d.]+s\]/g, "").trim().length === 0) continue;
-      const speedAtRequest = e.rate;
-      await streamSpeechChunks(
-        {
-          text: paragraphText,
-          voice: options.voice,
-          serverUrl: options.serverUrl,
-          speed: speedAtRequest,
-          signal: controller.signal,
-          onWakingUp: () => {
-            useAudioPlayerStore.getState().setWaking(id);
-          },
-        },
-        (chunkPcm) => scheduleArriving(chunkPcm, index),
-      );
-      if (engine !== e) return;
-      e.synthesizedChars += spokenCharCounts[index] ?? 0;
-      e.nextParagraphIndex = index + 1;
-      refreshEstimate();
+  /**
+   * Synthesize spoken units from `fromIndex` onward at the current rate, one
+   * request at a time. Units are sentence-sized, so each request returns its
+   * audio quickly and playback starts after the first one. Each call owns its
+   * AbortController, so a speed change can abort the running worker and start a
+   * fresh one without the old stream appending stale chunks. Synthesis runs
+   * through the whole message eagerly so any paragraph is seekable.
+   */
+  const runSynthesis = (fromIndex: number, owner = new AbortController()): Promise<void> => {
+    abortController = owner;
+    return (async () => {
+      try {
+        for (let index = fromIndex; index < units.length; index++) {
+          const unit = units[index]!;
+          // The trailing pause is silence the server renders; drop it on the
+          // last unit so playback does not end on dead air.
+          const unitText =
+            index === units.length - 1
+              ? unit.text
+              : unit.pauseAfter > 0
+                ? `${unit.text} [pause:${unit.pauseAfter}s]`
+                : unit.text;
+          await streamSpeechChunks(
+            {
+              text: unitText,
+              voice: options.voice,
+              serverUrl: options.serverUrl,
+              speed: e.rate,
+              signal: owner.signal,
+              onWakingUp: () => {
+                useAudioPlayerStore.getState().setWaking(id);
+              },
+            },
+            (chunkPcm) => scheduleArriving(chunkPcm, index, owner),
+          );
+          if (engine !== e || owner.signal.aborted) return;
+          e.synthesizedChars += spokenCharCounts[index] ?? 0;
+          e.nextParagraphIndex = index + 1;
+          refreshEstimate();
+        }
+        if (engine !== e || owner.signal.aborted) return;
+        abortController = null; // all streams done; progress loop may now settle idle
+        // Snap the display duration to the exact synthesized extent.
+        e.streamDone = true;
+        e.duration = e.scheduledDuration;
+        useAudioPlayerStore.getState().setSynthesizedParagraphs(e.nextParagraphIndex);
+        useAudioPlayerStore.getState().setProgress(currentHead(), e.duration);
+      } catch (error) {
+        if (owner.signal.aborted) {
+          // Superseded by a restart or stop; that path owns the state now.
+          return;
+        }
+        abortController = null;
+        if (engine !== e) return;
+        const message = error instanceof Error ? error.message : "TTS request failed.";
+        useAudioPlayerStore.getState().setError(message, id);
+        teardown();
+        throw error;
+      }
+    })();
+  };
+
+  /**
+   * Apply a speed change to the active narration. Pitch is preserved by
+   * synthesizing at the new speed, so already-generated audio cannot be reused:
+   * keep every unit that has fully played, drop the unit under the head and the
+   * unplayed tail, and re-synthesize them at `rate`. Units are sentence-sized,
+   * so the change lands within about one request's latency.
+   */
+  const handleRateChange = (rate: number): void => {
+    e.rate = rate;
+    const head = currentHead();
+    // Last unit whose audio has finished playing before the head.
+    let keepThrough = -1;
+    for (let i = 0; i < e.paragraphSpans.length; i++) {
+      const span = e.paragraphSpans[i];
+      if (span === undefined) continue;
+      if (span.end <= head) keepThrough = i;
+      else break;
     }
-    abortController = null; // all streams done; progress loop may now settle idle
-    // Snap the display duration to the exact synthesized extent.
-    if (engine === e) {
-      e.streamDone = true;
-      e.duration = e.scheduledDuration;
-      useAudioPlayerStore.getState().setProgress(currentHead(), e.duration);
-    }
-  } catch (error) {
-    abortController = null;
-    if (controller.signal.aborted) {
-      // A subsequent play/stop already cleaned up; don't clobber its state.
-      return;
-    }
-    const message = error instanceof Error ? error.message : "TTS request failed.";
-    useAudioPlayerStore.getState().setError(message, id);
-    teardown();
-    throw error;
-  }
+    keepThrough = Math.min(keepThrough, e.nextParagraphIndex - 1);
+
+    if (abortController !== null) abortController.abort();
+
+    e.chunks = e.chunks.filter((chunk) => chunk.paragraph <= keepThrough);
+    e.paragraphSpans = e.paragraphSpans.slice(0, keepThrough + 1);
+    e.scheduledDuration = keepThrough >= 0 ? (e.paragraphSpans[keepThrough]?.end ?? 0) : 0;
+    e.synthesizedChars = spokenCharCounts.slice(0, keepThrough + 1).reduce((a, b) => a + b, 0);
+    e.nextParagraphIndex = keepThrough + 1;
+    e.streamDone = false;
+
+    // Re-anchor on the truncated timeline, then synthesize the rest anew.
+    rescheduleAt(head);
+    refreshEstimate();
+    void runSynthesis(keepThrough + 1).catch(() => {
+      // The worker already reported the failure through the store.
+    });
+  };
+  applyRateChange = handleRateChange;
+
+  /**
+   * Seek to a paragraph with no audio yet: keep everything already synthesized,
+   * drop nothing else, and synthesize from the target directly (skipping the
+   * units in between), so it starts within one request. The pending-paragraph
+   * jump in `scheduleArriving` then re-anchors the clock onto it.
+   */
+  const handleSeekToParagraph = (index: number): void => {
+    const keepThrough = e.nextParagraphIndex - 1;
+    if (abortController !== null) abortController.abort();
+    e.chunks = e.chunks.filter((chunk) => chunk.paragraph <= keepThrough);
+    e.paragraphSpans = e.paragraphSpans.slice(0, Math.max(0, keepThrough + 1));
+    e.scheduledDuration = keepThrough >= 0 ? (e.paragraphSpans[keepThrough]?.end ?? 0) : 0;
+    e.synthesizedChars = spokenCharCounts.slice(0, keepThrough + 1).reduce((a, b) => a + b, 0);
+    e.nextParagraphIndex = Math.max(0, keepThrough + 1);
+    e.streamDone = false;
+    e.pendingSeekParagraph = index;
+    e.pendingSeekTime = null;
+    rescheduleAt(e.scheduledDuration);
+    refreshEstimate();
+    void runSynthesis(index).catch(() => {
+      // The worker already reported the failure through the store.
+    });
+  };
+  restartFromParagraph = handleSeekToParagraph;
+
+  await runSynthesis(0, controller);
 }
 
 export function useTtsPlayer() {
   const tts = useClientSettings((s) => s.tts);
 
   const play = useCallback(
-    (id: MessageId, text: string) =>
-      startPlayback(id, text, { voice: tts.voice, serverUrl: tts.serverUrl }),
+    (id: MessageId, text: string, threadRef: ScopedThreadRef | null) =>
+      startPlayback(id, text, threadRef, { voice: tts.voice, serverUrl: tts.serverUrl }),
     [tts.voice, tts.serverUrl],
   );
 

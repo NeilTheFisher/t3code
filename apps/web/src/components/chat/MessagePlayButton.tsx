@@ -5,23 +5,26 @@
  */
 import { memo, useEffect, useRef } from "react";
 import { Loader2Icon, Volume2Icon, VolumeXIcon } from "lucide-react";
-import { type MessageId } from "@t3tools/contracts";
+import { type MessageId, type ScopedThreadRef } from "@t3tools/contracts";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { cn } from "~/lib/utils";
 import { useAudioPlayerStore } from "~/audioPlayerStore";
 import { useTtsPlayer } from "~/hooks/useTtsPlayer";
+import { clearSpokenQueue } from "~/spokenPlaybackQueue";
 import { stackedThreadToast, toastManager, type ToastId } from "../ui/toast";
 
 export const MessagePlayButton = memo(function MessagePlayButton({
   messageId,
   text,
+  threadRef,
   size = "xs",
   variant = "outline",
   className,
 }: {
   messageId: MessageId;
   text: string;
+  threadRef: ScopedThreadRef | null;
   size?: "xs" | "icon-xs";
   variant?: "outline" | "ghost";
   className?: string;
@@ -90,7 +93,9 @@ export const MessagePlayButton = memo(function MessagePlayButton({
       stop();
       return;
     }
-    void play(messageId, trimmed).catch(() => {
+    // A user-initiated play takes over from any queued agent speech.
+    clearSpokenQueue();
+    void play(messageId, trimmed, threadRef).catch(() => {
       // Error already surfaced via the store + effect above.
     });
   };
