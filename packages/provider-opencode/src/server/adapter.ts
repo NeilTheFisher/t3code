@@ -211,6 +211,12 @@ interface OpenCodeTurnTokenUsageAccumulator {
   hasSubagents: boolean;
   complete: boolean;
   lastStep: OpenCodeStepUsage | null;
+  /**
+   * Tokens from the most recent step. The per-step input already covers the
+   * whole conversation, so this is the current context size the meter shows —
+   * the accumulated totals below would over-count it.
+   */
+  lastStepTokens: OpenCodeStepUsage["tokens"] | undefined;
 }
 
 function makeOpenCodeTurnTokenUsageAccumulator(): OpenCodeTurnTokenUsageAccumulator {
@@ -227,14 +233,16 @@ function makeOpenCodeTurnTokenUsageAccumulator(): OpenCodeTurnTokenUsageAccumula
     hasSubagents: false,
     complete: true,
     lastStep: null,
+    lastStepTokens: undefined,
   };
 }
 
 function accumulateOpenCodeStepUsage(
   accumulator: OpenCodeTurnTokenUsageAccumulator,
   part: OpenCodeStepUsage,
-): void {
-  if (accumulator.partIds.has(part.id)) return;
+  trackContext = true,
+): boolean {
+  if (accumulator.partIds.has(part.id)) return false;
   accumulator.partIds.add(part.id);
   accumulator.inputTokens += part.tokens.input + part.tokens.cache.read + part.tokens.cache.write;
   accumulator.cachedInputTokens += part.tokens.cache.read;
@@ -242,6 +250,14 @@ function accumulateOpenCodeStepUsage(
   accumulator.outputTokens += part.tokens.output + part.tokens.reasoning;
   accumulator.reasoningTokens += part.tokens.reasoning;
   accumulator.lastStep = part;
+  if (!trackContext) return false;
+  accumulator.lastStepTokens = part.tokens;
+  return true;
+}
+
+/** The tokens one step's report counts as the current context size. */
+function openCodeStepUsedTokens(tokens: OpenCodeStepUsage["tokens"]): number {
+  return tokens.input + tokens.cache.read + tokens.cache.write + tokens.output;
 }
 
 // The last step's prompt plus output is the context the next request starts from.
@@ -588,6 +604,8 @@ interface OpenCodeThreadState {
   readonly runtimeRequests: Map<string, OrchestrationV2RuntimeRequest>;
   readonly messageRoles: Map<string, "user" | "assistant">;
   readonly userMessageIds: Array<string>;
+  /** Assistant messages OpenCode marks `summary`: a compaction's own call. */
+  readonly summaryMessageIds: Set<string>;
   parentSubagent: OpenCodeSubagentContext | null;
   // null: a child resumed after a restart, whose next ordinal is recovered from OpenCode.
   nextChildTurnOrdinal: number | null;
@@ -1614,6 +1632,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
           turn: ActiveOpenCodeTurn,
           status: OrchestrationV2ProviderTurn["status"],
           completedAt: DateTime.Utc | null,
+          liveUsageAt: DateTime.Utc | null = null,
           promptDropped = false,
           runningUsageAt: DateTime.Utc | null = null,
         ) {
@@ -1629,6 +1648,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                 : providerRef(turn.nativeUserMessageId, "weak"),
             status,
             completedAt,
+            ...(tokenUsage === undefined ? {} : { tokenUsage }),
             ...(promptDropped ? { promptDropped: true } : {}),
             ...(completedAt === null
               ? {}
@@ -2080,6 +2100,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
               runtimeRequests: new Map(),
               messageRoles: resumedChild?.messageRoles ?? new Map(),
               userMessageIds: resumedChild?.userMessageIds ?? [],
+              summaryMessageIds: resumedChild?.summaryMessageIds ?? new Set(),
               parentSubagent: context,
               nextChildTurnOrdinal,
               nextAdmissionGeneration: 1,
@@ -2821,7 +2842,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                 status,
                 status === "failed" ? terminal?.failure : undefined,
               );
-              yield* emitProviderTurn(state, turn, status, completedAt, promptDropped);
+              yield* emitProviderTurn(state, turn, status, completedAt, null, promptDropped);
               const threadDisposition = terminal?.threadDisposition ?? "reusable";
               yield* updateProviderThread(state, {
                 status: turn.isRoot ? "active" : threadDisposition === "broken" ? "error" : "idle",
@@ -3197,6 +3218,11 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
           if (state === undefined) return;
           const message = event.properties.info;
           state.messageRoles.set(message.id, message.role);
+          // A compaction's own assistant message reports the context it read, not
+          // the context left behind, so it must not become the live meter value.
+          if (message.role === "assistant" && message.summary === true) {
+            state.summaryMessageIds.add(message.id);
+          }
           if (message.role === "assistant") {
             const usage = state.activeTurn?.usage;
             if (usage === undefined) return;
@@ -3936,6 +3962,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
             runtimeRequests: new Map(),
             messageRoles: new Map(),
             userMessageIds: [],
+            summaryMessageIds: new Set(),
             parentSubagent,
             nextChildTurnOrdinal: 1,
             nextAdmissionGeneration: 1,

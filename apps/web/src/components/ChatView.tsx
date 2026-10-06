@@ -1847,12 +1847,39 @@ export default function ChatView(props: ChatViewProps) {
     isCompacting,
     runlessWorkStartedAt,
   });
+  // Some providers (OpenCode 1.x) report live usage without a window size, so
+  // fill maxTokens from the active model's provider metadata to draw the ring.
+  const activeModelContextWindowTokens = useMemo(() => {
+    if (selectedProviderEntry == null) return null;
+    const slug = resolveSelectableModel(
+      selectedProviderEntry.driverKind,
+      reportedModelSelection?.model ?? activeThread?.modelSelection.model,
+      selectedProviderEntry.models,
+    );
+    if (slug === null) return null;
+    return (
+      selectedProviderEntry.models.find((model) => model.slug === slug)?.contextWindowTokens ?? null
+    );
+  }, [activeThread?.modelSelection.model, reportedModelSelection, selectedProviderEntry]);
   // Of the rows, the snapshot reads only the latest completed compaction.
-  const activeContextWindow = deriveLatestContextWindowSnapshot(
-    serverCompactionRows,
+  const activeContextWindow = useMemo(() => {
+    const liveUsage =
+      activeThreadLiveTokenUsage !== null &&
+      activeThreadLiveTokenUsage.maxTokens == null &&
+      activeModelContextWindowTokens !== null
+        ? { ...activeThreadLiveTokenUsage, maxTokens: activeModelContextWindowTokens }
+        : activeThreadLiveTokenUsage;
+    return deriveLatestContextWindowSnapshot(
+      serverCompactionRows,
+      liveUsage,
+      activeProviderThread,
+    );
+  }, [
     activeThreadLiveTokenUsage,
+    activeModelContextWindowTokens,
+    serverCompactionRows,
     activeProviderThread,
-  );
+  ]);
   const shellBackgroundTasks = shellPendingBackgroundTasks(serverThreadShell);
   const projectedBackgroundTasks = useThreadStructureValue(
     shellBackgroundTasks === null ? routeThreadDetailRef : null,

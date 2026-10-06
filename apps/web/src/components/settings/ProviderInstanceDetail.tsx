@@ -49,7 +49,6 @@ import {
 import { type ReactNode, useState } from "react";
 
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
-import { usePrimarySettings } from "../../hooks/useSettings";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { cn } from "../../lib/utils";
 import { normalizeProviderAccentColor } from "../../providerInstances";
@@ -73,7 +72,6 @@ import {
 } from "./customModelSaves.logic";
 import { InlineCodeText } from "./InlineCodeText";
 import { ProviderAccentColorPicker } from "./ProviderAccentColorPicker";
-import { ProviderUsageRows, ProviderUsageSummary } from "../providerUsage/ProviderUsageRows";
 import {
   ProviderSignInKeyRow,
   ProviderEnvironmentSection,
@@ -257,15 +255,10 @@ export function ProviderInstanceDetail({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const timestampFormat = usePrimarySettings((settings) => settings.timestampFormat);
   const { name, enabled, tone, summary, versionLabel, version, ...view } = providerInstanceView(
     { instance, provider, projectOverride, isUpdateDispatching },
     m,
   );
-  const usageLimits =
-    enabled && provider?.usageLimits && provider.usageLimits.windows.length > 0
-      ? provider.usageLimits
-      : undefined;
   const { advisory, isReinstall, isUpdating, progress, problem, restartNotice, run } = version;
   const canRunUpdate = run !== null && onRunUpdate !== undefined;
   const strongAdvisory = view.hasCompatibilityWarning || isReinstall;
@@ -385,11 +378,6 @@ export function ProviderInstanceDetail({
               </>
             ) : null}
           </div>
-          {usageLimits ? (
-            <span className="mt-0.5 block min-w-0">
-              <ProviderUsageSummary usageLimits={usageLimits} />
-            </span>
-          ) : null}
         </div>
         <div className="flex shrink-0 items-center gap-2">
           {!readOnly && (onRemove || programActions.length > 0) ? (
@@ -640,14 +628,6 @@ export function ProviderInstanceDetail({
           />
         ) : null}
       </SettingsSection>
-
-      {usageLimits ? (
-        <SettingsSection title={gt`Provider limits`}>
-          <div className="px-3 py-3 sm:px-4">
-            <ProviderUsageRows usageLimits={usageLimits} timestampFormat={timestampFormat} />
-          </div>
-        </SettingsSection>
-      ) : null}
 
       <SettingsSection title={gt`Launch settings`} {...inertWhenReadOnly}>
         {managedRuntime ??
