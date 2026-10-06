@@ -24,6 +24,7 @@ import { classifyToolActivity, collectToolFilePaths } from "@t3tools/shared/tool
 import { formatReadToolLabel, formatSearchToolLabel } from "@t3tools/shared/toolActivityCopy";
 import type { HtmlRenderReference } from "@t3tools/shared/htmlRender";
 import { nodesKeepAttempts } from "@t3tools/client-runtime/work-log/attempt-nodes";
+import type { SpeakReference } from "@t3tools/shared/speak";
 import { turnItemDetailRevision } from "@t3tools/client-runtime/work-log/item-detail";
 import type { McpAppReference } from "@t3tools/shared/mcpApp";
 import {
@@ -31,6 +32,7 @@ import {
   htmlRenderFromToolItem,
   mcpAppFromToolItem,
   sentMessageFromToolItem,
+  speakFromToolItem,
 } from "@t3tools/shared/toolOutput";
 import {
   contextCompactionLabel,
@@ -144,6 +146,15 @@ export type TimelineEntry = (
       readonly htmlRender: HtmlRenderReference;
     }
   | {
+      /** An utterance a completed `t3_speak` call asked for, shown where the call happened. */
+      readonly id: string;
+      readonly kind: "spoken";
+      readonly createdAt: string;
+      readonly runId: RunId | null;
+      readonly speak: SpeakReference;
+    }
+  | {
+      /** An MCP App a completed tool call captured, hosted where the call happened. */
       readonly id: string;
       readonly kind: "home-widget";
       readonly createdAt: string;
@@ -766,6 +777,27 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
         ? sentMessageFromToolItem(item)
         : undefined;
     if (sentMessage !== undefined) {
+    const speak =
+      item.type === "dynamic_tool" && item.status === "completed"
+        ? speakFromToolItem(item)
+        : undefined;
+    if (speak !== undefined) {
+      entries.push({
+        id: item.id,
+        kind: "spoken",
+        createdAt,
+        runId: item.runId,
+        speak,
+        ...attemptMetadata,
+      });
+      continue;
+    }
+
+    const mcpApp =
+      item.type === "dynamic_tool" && item.status === "completed"
+        ? mcpAppFromToolItem(item)
+        : undefined;
+    if (mcpApp !== undefined) {
       entries.push({
         id: item.id,
         kind: "sent-message",

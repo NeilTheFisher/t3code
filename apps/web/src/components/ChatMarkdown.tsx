@@ -29,7 +29,7 @@ import {
   AuthOrchestrationOperateScope,
   AuthPreviewOperateScope,
 } from "@t3tools/contracts/auth";
-import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, MessageId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { EditorId } from "@t3tools/contracts/editor";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { OrchestrationV2MessageMediaSizes } from "@t3tools/contracts/orchestrationV2";
@@ -103,6 +103,9 @@ import { Link } from "@tanstack/react-router";
 import { AssistantCitationEmbed } from "./chat/AssistantCitationChip";
 import { MarkdownThreadLink, threadLinkOrigins } from "./chat/MarkdownThreadLink";
 import { artifactTemplateFromHastProperties } from "@t3tools/shared/codexArtifactTemplates";
+import { mathKind } from "@t3tools/shared/markdownMath";
+import remarkMath from "remark-math";
+import { TtsParagraphHighlight } from "./chat/TtsParagraphHighlight";
 import {
   decodeMarkdownLinkEscapes,
   renderCodexInlineDirectivesAsMarkdown,
@@ -323,6 +326,9 @@ interface ChatMarkdownProps {
   /** The change request's repository, when it can differ from the checkout at `cwd`. */
   sourceControlMediaRepository?: string | undefined;
   headingLevelOffset?: number | undefined;
+  /** Assistant message this markdown belongs to, so the paragraph being spoken
+      by TTS can be highlighted. Omit for markdown that is not spoken. */
+  ttsMessageId?: MessageId | undefined;
 }
 
 export interface ChatMarkdownContextReference {
@@ -2634,6 +2640,7 @@ function ChatMarkdown({
   extensions = NO_EXTENSIONS,
   renderInsights = false,
   speechOffsets = false,
+  ttsMessageId,
   ...props
 }: ChatMarkdownProps) {
   const { isStreaming, streamingId } = props;
@@ -2724,6 +2731,7 @@ function ChatMarkdown({
       onDoubleClick={selectInlineCode}
     >
       <ChatMarkdownRendererContext value={componentState}>{sources}</ChatMarkdownRendererContext>
+      {ttsMessageId ? <TtsParagraphHighlight messageId={ttsMessageId} /> : null}
       {localMediaPreview ? (
         <ExpandedImageDialog preview={localMediaPreview} onClose={closeLocalMediaPreview} />
       ) : null}

@@ -51,7 +51,7 @@ import {
   type ScopedMobileSettingsTarget,
 } from "./settings-scoped-server";
 import { PullRequestGlyph } from "../pull-requests/pullRequestGlyphs";
-import { AutoSettleSettingsRows } from "./ThreadSettingsSections";
+import { AutoSettleSettingsRows, SpokenSettingsSection } from "./ThreadSettingsSections";
 import {
   T3_TOOLS_TITLE,
   alwaysAllowedCount,
@@ -368,6 +368,7 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                       disabled={disabledFor("defaultThreadEnvMode")}
                       onPress={() => write({ defaultThreadEnvMode: choice.mode })}
                     />
+
                   ))}
                 </SettingsSection>
                 <SettingsSection
@@ -535,6 +536,7 @@ function ServerSettingsDetail(props: { readonly page: SettingsPage }) {
                     ) : null}
                   </SettingsSection>
                 ) : null}
+                <SpokenSettingsSection />
               </>
             ) : null}
 

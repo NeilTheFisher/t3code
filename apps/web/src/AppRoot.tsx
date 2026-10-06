@@ -102,7 +102,7 @@ export function AppRoot({ router }: { readonly router: AppRouter }) {
           <ElectronBrowserHost />
           <QuitHoldOverlay />
           {isElectron && !isMacPlatform(navigator.platform) ? <FullscreenExitHint /> : null}
-          <MiniPlayerBar />
+          <MiniPlayerBar router={router} />
         </VoiceSessionProvider>
       </AppAtomRegistryProvider>
     </I18nProvider>
