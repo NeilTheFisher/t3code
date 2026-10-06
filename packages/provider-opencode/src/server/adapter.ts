@@ -235,6 +235,12 @@ interface OpenCodeTurnTokenUsageAccumulator {
   hasSubagents: boolean;
   complete: boolean;
   lastStep: OpenCodeStepUsage | null;
+  /**
+   * Tokens from the most recent step. The per-step input already covers the
+   * whole conversation, so this is the current context size the meter shows —
+   * the accumulated totals below would over-count it.
+   */
+  lastStepTokens: OpenCodeStepUsage["tokens"] | undefined;
 }
 
 function makeOpenCodeTurnTokenUsageAccumulator(): OpenCodeTurnTokenUsageAccumulator {
@@ -251,14 +257,16 @@ function makeOpenCodeTurnTokenUsageAccumulator(): OpenCodeTurnTokenUsageAccumula
     hasSubagents: false,
     complete: true,
     lastStep: null,
+    lastStepTokens: undefined,
   };
 }
 
 function accumulateOpenCodeStepUsage(
   accumulator: OpenCodeTurnTokenUsageAccumulator,
   part: OpenCodeStepUsage,
-): void {
-  if (accumulator.partIds.has(part.id)) return;
+  trackContext = true,
+): boolean {
+  if (accumulator.partIds.has(part.id)) return false;
   accumulator.partIds.add(part.id);
   accumulator.inputTokens += part.tokens.input + part.tokens.cache.read + part.tokens.cache.write;
   accumulator.cachedInputTokens += part.tokens.cache.read;
@@ -266,27 +274,61 @@ function accumulateOpenCodeStepUsage(
   accumulator.outputTokens += part.tokens.output + part.tokens.reasoning;
   accumulator.reasoningTokens += part.tokens.reasoning;
   accumulator.lastStep = part;
+  if (!trackContext) return false;
+  accumulator.lastStepTokens = part.tokens;
+  return true;
 }
 
-// The last step's prompt plus output is the context the next request starts from.
-function openCodeContextUsage(
-  lastStep: OpenCodeStepUsage | null,
+/** The tokens one step's report counts as the current context size. */
+function openCodeStepUsedTokens(tokens: OpenCodeStepUsage["tokens"]): number {
+  return tokens.input + tokens.cache.read + tokens.cache.write + tokens.output;
+}
+
+/**
+ * Live context usage for the composer meter. The v1 SDK reports only per-turn
+ * totals, so mirror the v2 adapter's input+output split; with no known window the
+ * meter falls back to the used-token count.
+ */
+function openCodeLiveTokenUsage(
+  tokens: OpenCodeStepUsage["tokens"],
   contextWindow: number | undefined,
-  completedAt: DateTime.Utc,
-): Pick<OrchestrationV2ProviderTurn, "tokenUsage"> {
-  if (lastStep === null) return {};
-  const { tokens } = lastStep;
-  const inputTokens = tokens.input + tokens.cache.read + tokens.cache.write;
+  updatedAt: string,
+) {
   return {
-    tokenUsage: {
-      usedTokens: inputTokens + tokens.output,
-      maxTokens: contextWindow ?? null,
-      inputTokens,
-      cachedInputTokens: tokens.cache.read,
-      outputTokens: tokens.output,
-      reasoningOutputTokens: tokens.reasoning,
-      updatedAt: DateTime.formatIso(completedAt),
-    },
+    usedTokens: openCodeStepUsedTokens(tokens),
+    maxTokens: contextWindow ?? null,
+    inputTokens: tokens.input + tokens.cache.read + tokens.cache.write,
+    cachedInputTokens: tokens.cache.read,
+    outputTokens: tokens.output,
+    reasoningOutputTokens: tokens.reasoning,
+    updatedAt,
+  };
+}
+
+/** The turn's reported totals, which only the end of a turn publishes. */
+function openCodeTurnTokenUsage(
+  usage: OpenCodeTurnTokenUsageAccumulator,
+  status: OrchestrationV2ProviderTurn["status"],
+): NonNullable<OrchestrationV2ProviderTurn["turnTokenUsage"]> {
+  if (usage.partIds.size === 0) {
+    return {
+      usageScope: "main_agent",
+      usageStatus: "unavailable",
+      hasSubagents: usage.hasSubagents,
+    };
+  }
+  return {
+    usageScope: "main_agent",
+    usageStatus:
+      status === "completed" && usage.complete && usage.unresolvedStepsByMessageId.size === 0
+        ? "complete"
+        : "partial",
+    inputTokens: usage.inputTokens,
+    cachedInputTokens: usage.cachedInputTokens,
+    cacheCreationTokens: usage.cacheCreationTokens,
+    outputTokens: usage.outputTokens,
+    reasoningTokens: usage.reasoningTokens,
+    hasSubagents: usage.hasSubagents,
   };
 }
 
@@ -431,6 +473,8 @@ interface OpenCodeThreadState {
   readonly runtimeRequests: Map<string, OrchestrationV2RuntimeRequest>;
   readonly messageRoles: Map<string, "user" | "assistant">;
   readonly userMessageIds: Array<string>;
+  /** Assistant messages OpenCode marks `summary`: a compaction's own call. */
+  readonly summaryMessageIds: Set<string>;
   parentSubagent: OpenCodeSubagentContext | null;
   // null: a child resumed after a restart, whose next ordinal is recovered from OpenCode.
   nextChildTurnOrdinal: number | null;
@@ -1370,13 +1414,27 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
           return ordinal;
         };
 
-        const emitProviderTurn = (
+        const emitProviderTurn = Effect.fn("emitProviderTurn")(function* (
           state: OpenCodeThreadState,
           turn: ActiveOpenCodeTurn,
           status: OrchestrationV2ProviderTurn["status"],
           completedAt: DateTime.Utc | null,
+          liveUsageAt: DateTime.Utc | null = null,
           promptDropped = false,
-        ) => {
+        ) {
+          // The meter reads the last step's own context size while a turn runs;
+          // the accumulated totals above only land when the turn ends.
+          const usageUpdatedAt = liveUsageAt ?? completedAt;
+          const tokenUsage =
+            usageUpdatedAt !== null &&
+            turn.usage.lastStepTokens !== undefined &&
+            turn.usage.partIds.size > 0
+              ? openCodeLiveTokenUsage(
+                  turn.usage.lastStepTokens,
+                  variantCache.get(turn.modelSelection.model.trim())?.contextWindow,
+                  DateTime.formatIso(usageUpdatedAt),
+                )
+              : undefined;
           const providerTurn: OrchestrationV2ProviderTurn = {
             ...turn.providerTurn,
             nativeTurnRef:
@@ -1385,48 +1443,33 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                 : providerRef(turn.nativeUserMessageId, "weak"),
             status,
             completedAt,
+            ...(tokenUsage === undefined ? {} : { tokenUsage }),
             ...(promptDropped ? { promptDropped: true } : {}),
             ...(completedAt === null
               ? {}
-              : {
-                  turnTokenUsage:
-                    turn.usage.partIds.size === 0
-                      ? {
-                          usageScope: "main_agent" as const,
-                          usageStatus: "unavailable" as const,
-                          hasSubagents: turn.usage.hasSubagents,
-                        }
-                      : {
-                          usageScope: "main_agent" as const,
-                          usageStatus:
-                            status === "completed" &&
-                            turn.usage.complete &&
-                            turn.usage.unresolvedStepsByMessageId.size === 0
-                              ? ("complete" as const)
-                              : ("partial" as const),
-                          inputTokens: turn.usage.inputTokens,
-                          cachedInputTokens: turn.usage.cachedInputTokens,
-                          cacheCreationTokens: turn.usage.cacheCreationTokens,
-                          outputTokens: turn.usage.outputTokens,
-                          reasoningTokens: turn.usage.reasoningTokens,
-                          hasSubagents: turn.usage.hasSubagents,
-                        },
-                  ...openCodeContextUsage(
-                    turn.usage.lastStep,
-                    variantCache.get(turn.modelSelection.model.trim())?.contextWindow,
-                    completedAt,
-                  ),
-                }),
+              : { turnTokenUsage: openCodeTurnTokenUsage(turn.usage, status) }),
           };
           Object.assign(turn.providerTurn, providerTurn);
           state.providerTurns.set(String(providerTurn.id), providerTurn);
-          return emitProviderEvent({
+          return yield* emitProviderEvent({
             type: "provider_turn.updated",
             driver: OPENCODE_PROVIDER,
             threadId: turn.threadId,
             providerTurn,
           });
-        };
+        });
+
+        /**
+         * Publishes the turn's live context size after a step, so the composer meter
+         * moves as the turn runs instead of only when it ends.
+         */
+        const emitLiveProviderTurn = Effect.fnUntraced(function* (
+          state: OpenCodeThreadState,
+          turn: ActiveOpenCodeTurn,
+        ) {
+          if (turn.usage.lastStepTokens === undefined) return;
+          yield* emitProviderTurn(state, turn, "running", null, yield* DateTime.now);
+        });
 
         const emitTextPart = Effect.fnUntraced(function* (
           state: OpenCodeThreadState,
@@ -1696,6 +1739,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
               runtimeRequests: new Map(),
               messageRoles: resumedChild?.messageRoles ?? new Map(),
               userMessageIds: resumedChild?.userMessageIds ?? [],
+              summaryMessageIds: resumedChild?.summaryMessageIds ?? new Set(),
               parentSubagent: context,
               nextChildTurnOrdinal,
               nextAdmissionGeneration: 1,
@@ -2422,7 +2466,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
               }
               // OpenCode can save a submitted prompt after acknowledging Stop.
               const promptDropped = status === "interrupted" && turn.unsentRootPromptId !== null;
-              yield* emitProviderTurn(state, turn, status, completedAt, promptDropped);
+              yield* emitProviderTurn(state, turn, status, completedAt, null, promptDropped);
               const threadDisposition = terminal?.threadDisposition ?? "reusable";
               yield* updateProviderThread(state, {
                 status: turn.isRoot ? "active" : threadDisposition === "broken" ? "error" : "idle",
@@ -2793,6 +2837,11 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
           if (state === undefined) return;
           const message = event.properties.info;
           state.messageRoles.set(message.id, message.role);
+          // A compaction's own assistant message reports the context it read, not
+          // the context left behind, so it must not become the live meter value.
+          if (message.role === "assistant" && message.summary === true) {
+            state.summaryMessageIds.add(message.id);
+          }
           if (message.role === "assistant") {
             const usage = state.activeTurn?.usage;
             if (usage === undefined) return;
@@ -2854,8 +2903,14 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
           if (part.type === "step-finish") {
             const usage = turn.usage;
             const ownership = usage.assistantOwnershipByMessageId.get(part.messageID);
-            if (ownership === "owned") accumulateOpenCodeStepUsage(usage, part);
-            else if (
+            if (ownership === "owned") {
+              const changed = accumulateOpenCodeStepUsage(
+                usage,
+                part,
+                !state.summaryMessageIds.has(part.messageID),
+              );
+              if (changed) yield* emitLiveProviderTurn(state, turn);
+            } else if (
               ownership === "unknown" ||
               (ownership === undefined && !state.messageRoles.has(part.messageID))
             ) {
@@ -3482,6 +3537,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
             runtimeRequests: new Map(),
             messageRoles: new Map(),
             userMessageIds: [],
+            summaryMessageIds: new Set(),
             parentSubagent,
             nextChildTurnOrdinal: 1,
             nextAdmissionGeneration: 1,
