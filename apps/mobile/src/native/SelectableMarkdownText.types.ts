@@ -78,6 +78,11 @@ export interface SelectableMarkdownTextProps {
   readonly skills?: ReadonlyArray<SelectableMarkdownSkill>;
   readonly models?: ReadonlyArray<SelectableMarkdownModel>;
   readonly preserveSoftBreaks?: boolean;
+  /**
+   * Whether the text can be selected. Disable it where an ancestor needs the
+   * tap instead (for example, tapping a narrated paragraph to seek).
+   */
+  readonly selectable?: boolean;
   readonly onLinkPress?: (href: string) => void;
   readonly onCiteText?: (text: string) => void;
   /** Adds Read from here to the selection menu; `start` is where it starts in its block. */

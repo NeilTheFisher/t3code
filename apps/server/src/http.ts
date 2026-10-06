@@ -26,6 +26,7 @@ import {
 import { decodeOtlpTraceRecords } from "@t3tools/shared/observability";
 import * as HttpObservability from "@t3tools/shared/httpObservability";
 import * as ByteSize from "effect/ByteSize";
+import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as Effect from "effect/Effect";
@@ -39,6 +40,7 @@ import * as Tracer from "effect/Tracer";
 import { cast, pipe } from "effect/Function";
 import {
   HttpClient,
+  HttpClientRequest,
   HttpClientResponse,
   HttpEffect,
   HttpMiddleware,
@@ -52,6 +54,7 @@ import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import { OtlpTracer, OtlpSerialization } from "effect/observability";
 
 import * as ServerConfig from "./config.ts";
+import { ttsUpstreamPath } from "./voice/upstream.ts";
 import { ASSET_ROUTE_PREFIX, readMcpAppHtml, resolveAsset } from "./assets/AssetAccess.ts";
 import { sourceControlMediaResponse } from "./assets/sourceControlMediaResponse.ts";
 import { statMediaFile, streamMediaFile, type OpenMediaFile } from "./assets/MediaFile.ts";
@@ -664,6 +667,114 @@ export const layerOtlpTracesProxyRoute = HttpRouter.add(
     }),
     HttpMiddleware.decompression({ maxDecompressedSize: API_MAX_BODY_BYTES }),
     Effect.withTracerEnabled(false),
+  ),
+);
+
+const TTS_SPEECH_PATH = "/v1/audio/speech";
+
+// Proxies the OpenAI-compatible speech endpoint to the local TTS service so
+// every client (web, desktop, mobile, remote) synthesizes through this server's
+// own origin. Without it, remote and mobile clients would try the host's
+// loopback port, which only the host can reach.
+export const layerTtsSpeechRoute = HttpRouter.add(
+  "POST",
+  TTS_SPEECH_PATH,
+  Effect.gen(function* () {
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const httpClient = HttpClient.withScope(yield* HttpClient.HttpClient);
+    // The speech request is a small JSON body; forward it verbatim.
+    const body = yield* request.text;
+    const upstream = HttpClientRequest.make("POST")(ttsUpstreamPath(TTS_SPEECH_PATH)).pipe(
+      // Stream the audio straight through; never let an encoding layer buffer it.
+      HttpClientRequest.setHeaders({ "accept-encoding": "identity" }),
+      HttpClientRequest.bodyText(body, "application/json"),
+    );
+    const response = yield* httpClient.execute(upstream);
+    const contentType = response.headers["content-type"] ?? "audio/pcm";
+    return HttpServerResponse.stream(response.stream, {
+      status: response.status,
+      headers: {
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff",
+      },
+      contentType,
+    });
+  }).pipe(
+    Effect.catchCause((cause) =>
+      Effect.succeed(
+        HttpServerResponse.text(`TTS proxy failed: ${Cause.pretty(cause)}`, { status: 502 }),
+      ),
+    ),
+  ),
+);
+
+const TTS_VOICES_PATH = "/v1/audio/voices";
+
+// Proxies the voice list so the settings panel can offer a dropdown instead of a
+// free-text field. The bundled service reports one voice; a multi-voice external
+// server reports all of them.
+export const layerTtsVoicesRoute = HttpRouter.add(
+  "GET",
+  TTS_VOICES_PATH,
+  Effect.gen(function* () {
+    const httpClient = HttpClient.withScope(yield* HttpClient.HttpClient);
+    const response = yield* httpClient.get(ttsUpstreamPath(TTS_VOICES_PATH));
+    const body = yield* response.text;
+    return HttpServerResponse.text(body, {
+      status: response.status,
+      contentType: "application/json",
+      headers: { "cache-control": "no-store" },
+    });
+  }).pipe(
+    Effect.catchCause(() =>
+      Effect.succeed(
+        HttpServerResponse.text('{"voices":[]}', {
+          status: 502,
+          contentType: "application/json",
+        }),
+      ),
+    ),
+  ),
+);
+
+const TTS_MODELS_PATH = "/v1/models";
+
+// One wildcard proxy for the TTS model registry (list, install, delete, activate):
+// the upstream owns the path, and same-origin keeps remote clients off the host's
+// loopback port.
+export const layerTtsModelsRoute = HttpRouter.add(
+  "*",
+  `${TTS_MODELS_PATH}/*`,
+  Effect.gen(function* () {
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const method = request.method;
+    if (method !== "GET" && method !== "POST" && method !== "DELETE") {
+      return HttpServerResponse.text("Method Not Allowed", { status: 405 });
+    }
+    const url = HttpServerRequest.toURL(request);
+    if (Option.isNone(url)) {
+      return HttpServerResponse.text("Bad Request", { status: 400 });
+    }
+    const httpClient = HttpClient.withScope(yield* HttpClient.HttpClient);
+    const upstream = HttpClientRequest.make(method)(
+      ttsUpstreamPath(`${url.value.pathname}${url.value.search}`),
+    );
+    const response = yield* httpClient.execute(upstream);
+    const body = yield* response.text;
+    return HttpServerResponse.text(body, {
+      status: response.status,
+      contentType: "application/json",
+      headers: { "cache-control": "no-store" },
+    });
+  }).pipe(
+    Effect.catchCause(() =>
+      Effect.succeed(
+        HttpServerResponse.text('{"models":[]}', {
+          status: 502,
+          contentType: "application/json",
+        }),
+      ),
+    ),
   ),
 );
 

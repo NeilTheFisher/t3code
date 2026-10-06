@@ -2667,14 +2667,15 @@ code {
     visibility: visible;
   }
 }
-/* TTS paragraph highlight: the assistant block currently being spoken. */
+/* TTS paragraph highlight: the assistant block currently being spoken. Pure
+   background overlay — no padding or margin — so it never shifts the text or a
+   list marker. */
 .tts-active-paragraph {
   transition:
     background-color 300ms ease,
     border-radius 300ms ease;
-  background-color: color-mix(in srgb, var(--primary) 7%, transparent);
+  background-color: color-mix(in srgb, var(--primary) 8%, transparent);
   border-radius: 0.375rem;
-  box-shadow: inset 2px 0 0 0 color-mix(in srgb, var(--primary) 45%, transparent);
 }
 @media (prefers-reduced-motion: reduce) {
   .tts-active-paragraph {
