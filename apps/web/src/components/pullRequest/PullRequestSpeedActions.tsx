@@ -10,6 +10,7 @@ import { pullRequestEnvironment } from "~/state/pullRequests";
 import { useUiStateStore } from "~/uiStateStore";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
+import { changeRequestActionLabel } from "./changeRequestActionLabels";
 import { resolvePullRequestMergeMethod } from "./pullRequestDetail.logic";
 import { PullRequestGlyph } from "./pullRequestIcons";
 import { pullRequestQuickActions, type EnvironmentPullRequestEntry } from "./pullRequestList.logic";
@@ -23,8 +24,18 @@ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 type PullRequestSpeedActionEntry = Pick<
   EnvironmentPullRequestEntry,
-  "environmentId" | "projectId" | "host" | "repository" | "number" | "state" | "isDraft"
-> & { readonly stack?: object | undefined };
+  | "environmentId"
+  | "projectId"
+  | "provider"
+  | "host"
+  | "repository"
+  | "number"
+  | "state"
+  | "isDraft"
+> & {
+  readonly mergeability?: EnvironmentPullRequestEntry["mergeability"];
+  readonly stack?: object | undefined;
+};
 
 export interface PullRequestSpeedActionResult<Entry = EnvironmentPullRequestEntry> {
   readonly entry: Entry;
@@ -100,7 +111,8 @@ export function PullRequestSpeedActions<Entry extends PullRequestSpeedActionEntr
       )} #${{ number: entry.number }}`}
     >
       {actions.map((action) => {
-        const label = resolve(ACTIONS[action].label);
+        const label =
+          changeRequestActionLabel(entry.provider, action) ?? resolve(ACTIONS[action].label);
         const Icon = ACTIONS[action].Icon;
         const stackTooltip =
           action === "merge" && entry.stack !== undefined
