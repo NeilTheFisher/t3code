@@ -10,6 +10,7 @@ export type PullRequestActionSubject = Pick<
   | "workflowApprovalsRequired"
   | "baseComparison"
 > & {
+  readonly provider?: string | undefined;
   readonly capabilities: Pick<
     PullRequestDetail["capabilities"],
     "actions" | "mergeMethods" | "updateMethods" | "deleteBranch"
@@ -67,6 +68,7 @@ export function canPerformPullRequestAction(
       return (
         !pr.isDraft &&
         pr.mergeability !== "conflicting" &&
+        (pr.provider !== "gerrit" || pr.mergeability === "mergeable") &&
         allowedPullRequestMergeMethods(pr).length > 0
       );
     case "enable-auto-merge":

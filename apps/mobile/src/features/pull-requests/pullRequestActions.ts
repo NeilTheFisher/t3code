@@ -6,7 +6,11 @@ import {
   sourceControlClients,
   type ChangeRequestTerminology,
 } from "@t3tools/client-runtime/source-control-clients";
-import type { PullRequestAction, PullRequestMergeMethod } from "@t3tools/contracts/pullRequest";
+import type {
+  PullRequestAction,
+  PullRequestDetail,
+  PullRequestMergeMethod,
+} from "@t3tools/contracts/pullRequest";
 import type { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import { mSource, msg, select } from "gt-react-native";
 
@@ -14,6 +18,26 @@ import type { AppSymbolName } from "../../components/ui/AppSymbol";
 import type { MessageResolver } from "../../i18n/messages";
 import { changeRequestTermKind } from "../../lib/changeRequestTerm";
 import { PullRequestGlyph } from "./pullRequestGlyphs";
+
+type ActionDetail = Pick<
+  PullRequestDetail,
+  | "provider"
+  | "state"
+  | "isDraft"
+  | "mergeability"
+  | "autoMergeEnabled"
+  | "workflowApprovalsRequired"
+> & {
+  readonly capabilities: Pick<
+    PullRequestDetail["capabilities"],
+    "actions" | "mergeMethods" | "updateMethods" | "deleteBranch"
+  >;
+  readonly viewerPermissions: Pick<
+    PullRequestDetail["viewerPermissions"],
+    "actions" | "updateMethods"
+  >;
+  readonly mergeCapabilities: PullRequestDetail["mergeCapabilities"];
+};
 
 export const MERGE_METHODS = {
   squash: {
@@ -187,7 +211,104 @@ export function mergeUnavailableReason(
   return null;
 }
 
+export function mergeSummary(
+  pr: ActionDetail & Pick<PullRequestDetail, "autoMergeMethod">,
+  connectionAllowsWrites: boolean,
+  terminology: ChangeRequestTerminology,
+) {
+  if (pr.state === "merged") return "Merged";
+  if (pr.state === "closed") return "Closed";
+  if (pr.isDraft) return "Draft";
+  if (pr.mergeability === "conflicting") return "Has conflicts";
+  if (!connectionAllowsWrites) return "Read-only connection";
+  if (pr.provider === "gerrit" && pr.mergeability !== "mergeable")
+    return "Needs Code-Review +2 before submitting.";
+  const allowed = allowedPullRequestMergeMethods(pr);
+  const method = pr.autoMergeMethod ?? (allowed.includes("squash") ? "squash" : allowed[0]);
+  const methodLabel = method ? `${method[0]?.toUpperCase()}${method.slice(1)}` : "Merge";
+  if (pr.autoMergeEnabled) return `${methodLabel} · auto-merge on`;
+  if (mergeUnavailableReason(pr, connectionAllowsWrites, terminology)) return "Unavailable";
+  return `${methodLabel}${pr.autoMergeEnabled === false ? " · auto-merge off" : ""}`;
+}
+
+export interface ChangeRequestLabels {
+  readonly merge: string;
+  readonly mergeConfirm: string;
+  readonly close: string;
+  readonly closeBody: string;
+  readonly reopen: string;
+  readonly revert: string;
+  readonly updateBranch: string;
+  readonly explain: string;
+  readonly watch: string;
+}
+
+/** The nouns the generic (non-Gerrit) change-request labels are written with. */
+const PULL_REQUEST_TERMINOLOGY: ChangeRequestTerminology = {
+  shortLabel: "PR",
+  shortLabelWithArticle: "a PR",
+  singular: "pull request",
+  plural: "pull requests",
+};
+
+const DEFAULT_CHANGE_REQUEST_LABELS: ChangeRequestLabels = {
+  merge: pullRequestActionLabel("merge", PULL_REQUEST_TERMINOLOGY),
+  mergeConfirm: "Merge pull request?",
+  close: pullRequestActionLabel("close", PULL_REQUEST_TERMINOLOGY),
+  closeBody: "Close this pull request without merging its changes?",
+  reopen: pullRequestActionLabel("reopen", PULL_REQUEST_TERMINOLOGY),
+  revert: pullRequestActionLabel("revert", PULL_REQUEST_TERMINOLOGY),
+  updateBranch: pullRequestActionLabel("update-branch", PULL_REQUEST_TERMINOLOGY),
+  explain: "Explain this PR",
+  watch: "Watch PR",
+};
+
+/** Gerrit submits, abandons and restores a change rather than merging, closing and reopening one. */
+const GERRIT_CHANGE_REQUEST_LABELS: ChangeRequestLabels = {
+  merge: "Submit change",
+  mergeConfirm: "Submit change?",
+  close: "Abandon change",
+  closeBody: "Abandon this change without submitting it?",
+  reopen: "Restore change",
+  revert: "Revert change",
+  updateBranch: "Rebase",
+  explain: "Explain this CR",
+  watch: "Watch CR",
+};
+
+/** The copy a host's change-request actions wear, where the generic GitHub wording would mislead. */
+export function changeRequestLabels(provider: string | null | undefined): ChangeRequestLabels {
+  return provider === "gerrit" ? GERRIT_CHANGE_REQUEST_LABELS : DEFAULT_CHANGE_REQUEST_LABELS;
+}
+
+/** The verb a host uses for an action, as a menu item or confirm dialog names it. */
+export function changeRequestActionTitle(
+  provider: string | null | undefined,
+  action: PullRequestAction,
+): string {
+  const labels = changeRequestLabels(provider);
+  switch (action) {
+    case "merge":
+      return labels.merge;
+    case "close":
+      return labels.close;
+    case "reopen":
+      return labels.reopen;
+    case "update-branch":
+      return labels.updateBranch;
+    case "revert":
+      return labels.revert;
+    default:
+      return pullRequestActionLabel(action, PULL_REQUEST_TERMINOLOGY);
+  }
+}
+
+/** Gerrit ships no client definition, so its host name is not in the registry. */
+export function changeRequestHostLabel(provider: string | null | undefined): string {
+  return provider === "gerrit" ? "Gerrit" : sourceControlClients.get(provider).label;
+}
+
 export const openOnProviderLabel = (
   provider: SourceControlProviderKind,
   resolve: MessageResolver = mSource,
-) => resolve(msg`Open on ${{ provider: sourceControlClients.get(provider).label }}`);
+) => resolve(msg`Open on ${{ provider: changeRequestHostLabel(provider) }}`);
