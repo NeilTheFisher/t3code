@@ -51,7 +51,12 @@ import {
   RICH_TEXT_DELIMITERS,
   type RichTextMark,
 } from "~/composer-rich-text";
-import { collectInlineContextIds } from "~/lib/composerContextReferences";
+import {
+  collectInlineContextIds,
+  formatInlineContextReference,
+} from "~/lib/composerContextReferences";
+import { terminalContextReference } from "~/lib/composerContextRecords";
+import { INLINE_TERMINAL_CONTEXT_PLACEHOLDER } from "~/lib/terminalContext";
 import { composerMathRanges } from "@t3tools/shared/composerInlineTokens";
 import { markdownMathRanges } from "~/markdown/wordsHast";
 
@@ -993,9 +998,13 @@ export function buildTiptapContent(
         .map((segment) => {
           if (segment.type === "text") return segment.text;
           const atom = atomJsonForSegment(segment, chips);
-          if (!atom) return segment.source;
+          const sourceText =
+            segment.type === "terminal-context"
+              ? INLINE_TERMINAL_CONTEXT_PLACEHOLDER
+              : segment.source;
+          if (!atom) return sourceText;
           atoms.push(atom);
-          atomSources.push(segment.source);
+          atomSources.push(sourceText);
           return sentinel;
         })
         .join("");
@@ -1896,7 +1905,12 @@ export function skillChipReplacements(
   let end = 0;
   for (const segment of splitPromptIntoComposerSegments(map.value)) {
     const start = end;
-    end += segment.type === "text" ? segment.text.length : segment.source.length;
+    end +=
+      segment.type === "text"
+        ? segment.text.length
+        : segment.type === "terminal-context"
+          ? INLINE_TERMINAL_CONTEXT_PLACEHOLDER.length
+          : segment.source.length;
     if (segment.type !== "skill" && segment.type !== "model") continue;
     const atom = atomJsonForSegment(segment, chips);
     if (!atom || !("attrs" in atom)) continue;
