@@ -44,7 +44,7 @@ import {
 import { ReplaceStep } from "@tiptap/pm/transform";
 
 import { splitPromptIntoComposerSegments } from "./mentions.ts";
-import { INLINE_TERMINAL_CONTEXT_PLACEHOLDER } from "./lib/terminalContext";
+import { INLINE_TERMINAL_CONTEXT_PLACEHOLDER } from "./lib/terminalContext.ts";
 import { contentColumn, indentWidth, nextOrderedMarkerText } from "./listContinuation.ts";
 import {
   MARKDOWN_SOURCE_MARK,
@@ -52,7 +52,11 @@ import {
   RICH_TEXT_DELIMITERS,
   type RichTextMark,
 } from "./richText.ts";
-import { collectInlineContextIds } from "./inlineContextReferences.ts";
+import {
+  collectInlineContextIds,
+  formatInlineContextReference,
+  terminalContextReference,
+} from "./inlineContextReferences.ts";
 import { composerMathRanges } from "@t3tools/shared/composerInlineTokens";
 import { markdownMathRanges } from "./markdownMath.ts";
 
@@ -1016,9 +1020,13 @@ export function buildTiptapContent(
         .map((segment) => {
           if (segment.type === "text") return segment.text;
           const atom = atomJsonForSegment(segment, chips);
-          if (!atom) return segment.source;
+          const sourceText =
+            segment.type === "terminal-context"
+              ? INLINE_TERMINAL_CONTEXT_PLACEHOLDER
+              : segment.source;
+          if (!atom) return sourceText;
           atoms.push(atom);
-          atomSources.push(segment.source);
+          atomSources.push(sourceText);
           return sentinel;
         })
         .join("");
@@ -2003,7 +2011,12 @@ export function skillChipReplacements(
   let end = 0;
   for (const segment of splitPromptIntoComposerSegments(map.value)) {
     const start = end;
-    end += segment.type === "text" ? segment.text.length : segment.source.length;
+    end +=
+      segment.type === "text"
+        ? segment.text.length
+        : segment.type === "terminal-context"
+          ? INLINE_TERMINAL_CONTEXT_PLACEHOLDER.length
+          : segment.source.length;
     if (segment.type !== "skill" && segment.type !== "model") continue;
     const atom = atomJsonForSegment(segment, chips);
     if (!atom || !("attrs" in atom)) continue;

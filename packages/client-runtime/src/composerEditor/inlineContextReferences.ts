@@ -4,7 +4,9 @@ import {
   formatComposerContextReference,
   isInsideMarkdownCode,
   replaceComposerContextReferences,
+  toKindScopedComposerContextId,
 } from "@t3tools/shared/composerContextReferences";
+import type { TerminalContextDraft } from "./lib/terminalContext.ts";
 
 export interface ComposerContextReference {
   kind: ComposerContextKind;
@@ -26,6 +28,18 @@ export function formatInlineContextReference(reference: ComposerContextReference
     contextId: reference.contextId as ComposerContextId,
     label: reference.label,
   });
+}
+
+export function terminalContextReference(context: TerminalContextDraft): ComposerContextReference {
+  return {
+    kind: "terminal",
+    contextId: toKindScopedComposerContextId("terminal", context.id),
+    label: `${context.terminalLabel} ${
+      context.lineStart === context.lineEnd
+        ? `line ${context.lineStart}`
+        : `lines ${context.lineStart}-${context.lineEnd}`
+    }`,
+  };
 }
 
 export function collectInlineContextIds(prompt: string): string[] {
