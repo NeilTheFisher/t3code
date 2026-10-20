@@ -64,6 +64,11 @@ export interface ThreadVisitTrackerOptions {
    */
   readonly markLocalVisit?: (ref: ScopedThreadRef, visitedAt: string) => void;
   /**
+   * Runs when the client records a visit, before the server acknowledges it,
+   * so a platform can mirror the read locally.
+   */
+  readonly onVisit?: (ref: ScopedThreadRef, visitedAt: string) => void;
+  /**
    * Whether the user can see the thread right now. While false, nothing is
    * recorded; the open and the watermark catch up when it turns true.
    */
@@ -87,6 +92,7 @@ interface ThreadVisitTrackerHooks {
     onCancelled?: () => void,
   ) => void;
   readonly markLocalVisit?: ((ref: ScopedThreadRef, visitedAt: string) => void) | undefined;
+  readonly onVisit?: ((ref: ScopedThreadRef, visitedAt: string) => void) | undefined;
 }
 
 /**
@@ -174,6 +180,7 @@ function startThreadVisitTracker(hooks: ThreadVisitTrackerHooks) {
     lastDispatchedUpdatedAt = visitedAt;
     lastDispatchAt = hooks.now();
     lastDispatchGeneration = hooks.sessionGeneration();
+    hooks.onVisit?.(ref, visitedAt);
     hooks.send(
       {
         environmentId: shell.environmentId,
@@ -375,6 +382,7 @@ export function createThreadVisitTracker(options: ThreadVisitTrackerOptions) {
           );
         },
         markLocalVisit: options.markLocalVisit,
+        onVisit: options.onVisit,
       });
       get.addFinalizer(tracker.stop);
       // `subscribe`, not `get`: a rebuild would reset the open and throttle
