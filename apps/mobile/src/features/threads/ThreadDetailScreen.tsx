@@ -21,6 +21,8 @@ import {
 } from "../../state/entities";
 import { MissingWorkspaceCard } from "./ThreadWorkspaceSheet";
 import type { useMissingWorkspace } from "./useThreadWorkspace";
+import { androidAgentAlertGroup } from "@t3tools/shared/androidAgentAlert";
+import { dismissAndroidThreadNotification } from "../agent-awareness/androidNotifications";
 import { UsageLimitRecoveryCard } from "./UsageLimitRecoveryCard";
 import { threadHandoffClosesComposer } from "@t3tools/client-runtime/state/peerLinks";
 import { ThreadHandoffCard } from "./ThreadHandoffCard";
@@ -423,6 +425,11 @@ const threadVisitTracker = createThreadVisitTracker({
   threadShellAtom: (ref) => wakeAwareVisitShell(threadKey(ref)),
   sessionGenerationAtom: environmentCatalog.sessionGenerationAtom,
   visit: threadEnvironment.visit,
+  onVisit: (ref, visitedAt) =>
+    dismissAndroidThreadNotification(
+      androidAgentAlertGroup(ref.environmentId, ref.threadId),
+      visitedAt,
+    ),
 });
 
 // Past the composer's 180 ms height animation.
@@ -732,6 +739,13 @@ function ThreadDetailBody(
       recovery.runId === props.selectedThread.latestRun?.runId &&
       snoozedUntil !== null &&
       Date.parse(snoozedUntil) === Date.parse(recovery.resetAt);
+    const visitThreadHere = (visitedAt: string) => {
+      dismissAndroidThreadNotification(
+        androidAgentAlertGroup(target.environmentId, target.input.threadId),
+        visitedAt,
+      );
+      return visitThread({ ...target, input: { ...target.input, visitedAt } });
+    };
     const result =
       action === "stop"
         ? await interruptThreadTurn(target)
@@ -751,10 +765,7 @@ function ThreadDetailBody(
             : await unsnoozeThread({ ...target, input: { ...target.input, reason: "user" } })
           : action === "unsettle"
             ? await unsettleThread({ ...target, input: { ...target.input, reason: "user" } })
-            : await visitThread({
-                ...target,
-                input: { ...target.input, visitedAt: wokeAt ?? lifecycleNow },
-              });
+            : await visitThreadHere(wokeAt ?? lifecycleNow);
     props.setStatusRequests((current) =>
       current[request.threadKey] !== request
         ? current
