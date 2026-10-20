@@ -2,6 +2,7 @@ import { type LiveActivity } from "expo-widgets";
 import {
   configureAndroidAgentNotifications,
   clearAndroidAgentNotifications,
+  subscribeAndroidAgentNotificationsTopic,
 } from "./androidNotifications";
 import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
@@ -50,6 +51,9 @@ import { supportsAgentAwarenessPush } from "./capabilities";
 import { makeRelayDeviceRegistrationRequest, resolveApsEnvironment } from "./registrationPayload";
 
 const REMOTE_ACTIVITY_REGISTRATION_RETRY_MS = 15_000;
+// Broadcast topic the self-hosted Android push watcher sends to. Topic pushes
+// avoid per-device FCM token registration on the host.
+const ANDROID_PUSH_TOPIC = "t3-agent-activity";
 
 const AgentAwarenessOperation = Schema.Literals([
   "read-notification-permissions",
@@ -733,6 +737,15 @@ const registerDevice = Effect.fn("remoteRegistration.registerDevice")(function* 
   );
   if (expectedGeneration !== deviceRegistrationGeneration) return;
   const pushTokenRegistration = yield* nativePushTokenRegistration(input?.observedPushToken);
+  if (Platform.OS === "android" && pushTokenRegistration.notificationsEnabled) {
+    // The local push sender targets a topic instead of per-device tokens, so
+    // a new phone starts receiving without any setup on the host.
+    subscribeAndroidAgentNotificationsTopic(ANDROID_PUSH_TOPIC);
+  }
+  logRegistrationDebug("device registration local state ready", {
+    expectedGeneration,
+    notificationsEnabled: pushTokenRegistration.notificationsEnabled,
+  });
   const bundleId =
     Platform.OS === "android"
       ? Constants.expoConfig?.android?.package?.trim()
