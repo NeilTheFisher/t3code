@@ -1264,7 +1264,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                     unavailable={model.isUnavailable === true}
                     notice={model.notice}
                     contextWindowTokens={model.contextWindowTokens}
-                    capabilities={model.capabilities}
+                    {...(model.capabilities ? { capabilities: model.capabilities } : {})}
                     jumpLabel={modelJumpLabelByKey.get(modelKey) ?? null}
                     disabledReason={disabledReason}
                     onToggleFavorite={toggleFavorite}
