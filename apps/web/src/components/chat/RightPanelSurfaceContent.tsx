@@ -49,6 +49,9 @@ const FilePreviewPanel = lazy(() => import("../files/FilePreviewPanel"));
 const PullRequestDetailPanel = lazy(() => trackRequiredChunkLoad(loadPullRequestDetailPanel));
 const IssueDetailPanel = lazy(() => trackRequiredChunkLoad(loadIssueDetailPanel));
 const ThreadPullRequestsPanel = lazy(() => trackRequiredChunkLoad(loadThreadPullRequestsPanel));
+const GitGraphPanel = lazy(() =>
+  import("../../gitGraph/GitGraphPanel").then((module) => ({ default: module.GitGraphPanel })),
+);
 
 type RightPanelTerminalProps = Omit<
   PersistentThreadTerminalPanelProps,
@@ -82,6 +85,8 @@ export function RightPanelSurfaceContent(props: {
   readonly threadRef: ScopedThreadRef;
   readonly environmentId: EnvironmentId;
   readonly visible: boolean;
+  /** Opens the diff panel scoped to a commit range picked in the graph. */
+  readonly onOpenCommitRangeDiff: (range: { from: string; to: string; label: string }) => void;
   readonly composerDraftTarget: ScopedThreadRef | DraftId;
   readonly keybindings: ResolvedKeybindingsConfig;
   readonly previewScripts: ReadonlyArray<ProjectScript> | undefined;
@@ -265,6 +270,16 @@ export function RightPanelSurfaceContent(props: {
           parentPanel={props.sideChatParentPanel}
           onClose={() => onCloseSurface(surface)}
         />
+    case "git-graph":
+      return (
+        <Suspense fallback={null}>
+          <GitGraphPanel
+            repositoryLabel={props.files.projectName}
+            environmentId={props.environmentId}
+            cwd={props.files.workspaceRoot ?? null}
+            onOpenCommitDiff={props.onOpenCommitRangeDiff}
+          />
+        </Suspense>
       );
     case "linked-thread":
       return (
