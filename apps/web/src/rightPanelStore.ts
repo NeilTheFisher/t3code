@@ -36,6 +36,7 @@ const RIGHT_PANEL_KINDS = [
   "linked-thread",
   "workflow-run",
   "webpage",
+  "git-graph",
 ] as const;
 export type RightPanelKind = (typeof RIGHT_PANEL_KINDS)[number];
 
@@ -127,7 +128,9 @@ export type RightPanelSurface =
       runId: string;
       title: string;
     }
-  | { id: "webpage"; kind: "webpage"; url: string | null };
+  | { id: "webpage"; kind: "webpage"; url: string | null }
+  /** Repository-wide commit graph; the thread only owns the tab, not the range. */
+  | { id: "git-graph"; kind: "git-graph" };
 
 export type ThreadSurface = { id: `thread:${string}`; kind: "thread"; threadId: ThreadId };
 
@@ -359,6 +362,8 @@ const singletonSurface = (
       return { id: "subagents", kind };
     case "device":
       return { id: "device", kind };
+    case "git-graph":
+      return { id: "git-graph", kind };
   }
 };
 

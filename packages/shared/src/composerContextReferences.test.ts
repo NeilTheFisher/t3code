@@ -358,6 +358,47 @@ describe("provider projection", () => {
     expect(projected).not.toMatch(/https?:/);
   });
 
+  it("projects an attached commit as its full SHA and repository, with its threads", () => {
+    const projected = projectComposerContextForProvider({
+      text: "Look at [abc12345 fix the thing](t3-context://v1/commit/abc12345)",
+      records: [
+        {
+          version: 1,
+          kind: "commit",
+          contextId: ctx("abc12345"),
+          label: "abc12345 fix the thing",
+          sha: "abc1234567890abc1234567890abc1234567890a",
+          subject: "fix the thing",
+          repositoryPath: "/repos/example",
+          threadIds: ["thread_abc"],
+        },
+      ],
+    });
+    expect(projected.startsWith("Look at [Commit: abc12345 fix the thing; ref=abc12345]")).toBe(
+      true,
+    );
+    expect(projected).toContain('<context kind="commit" id="abc12345">');
+    expect(projected).toContain("commit: abc1234567890abc1234567890abc1234567890a");
+    expect(projected).toContain("subject: fix the thing");
+    expect(projected).toContain("repository: /repos/example");
+    expect(projected).toContain("threads: thread_abc");
+  });
+
+  it("marks duplicate identities unavailable instead of choosing one payload", () => {
+    const projected = projectComposerContextForProvider({
+      text: "[log](t3-context://v1/terminal/ctx_t)",
+      records: [terminal, { ...terminal, text: "another payload" }],
+    });
+    expect(projected).toContain('<context kind="terminal" id="ctx_t" unavailable="true"/>');
+    expect(projected).not.toContain("another payload");
+    expect(projected).not.toContain("boom");
+  });
+
+  it("sends a BOM-prefixed fenced context link example as written", () => {
+    const text = "\uFEFF```md\n[example](t3-context://v1/file/demo)\n```";
+    expect(projectComposerContextForProvider({ text, records: [] })).toBe(text);
+  });
+
   it("keeps fenced context link examples literal while projecting prose references", () => {
     const link = "[example](t3-context://v1/file/demo)";
     const fenced = `\`\`\`md\n${link}\n\`\`\``;
