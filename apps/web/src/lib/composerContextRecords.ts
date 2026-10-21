@@ -15,6 +15,7 @@ import {
 import type {
   ChatFileAttachment,
   ChatImageAttachment,
+  CommitContextRecord,
   ComposerContextId,
   ComposerContextRecord,
   EnvironmentContextRecord,
@@ -434,6 +435,37 @@ export function environmentContextReference(
   record: EnvironmentContextRecord,
 ): ComposerContextReference {
   return { kind: "environment", contextId: record.contextId, label: record.label };
+}
+
+export function commitContextId(sha: string): ComposerContextId {
+  return toKindScopedComposerContextId("commit", sha);
+}
+
+export function commitContextReference(record: CommitContextRecord): ComposerContextReference {
+  return { kind: "commit", contextId: record.contextId, label: record.label };
+}
+
+/** The chip's label leads with the abbreviated sha; the record keeps the full one. */
+export function commitContextLabel(sha: string, subject: string): string {
+  return sanitizeComposerContextLabel(`${sha.slice(0, 8)} ${subject}`, "commit");
+}
+
+export function commitContextRecord(input: {
+  readonly sha: string;
+  readonly subject: string;
+  readonly repositoryPath: string;
+  readonly threadIds: ReadonlyArray<string>;
+}): CommitContextRecord {
+  return {
+    version: 1,
+    kind: "commit",
+    contextId: commitContextId(input.sha),
+    label: commitContextLabel(input.sha, input.subject),
+    sha: input.sha,
+    subject: input.subject,
+    repositoryPath: input.repositoryPath,
+    threadIds: [...input.threadIds],
+  };
 }
 
 export function terminalContextRecord(context: TerminalContextDraft): TerminalContextRecord {

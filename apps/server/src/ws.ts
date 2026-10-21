@@ -3451,7 +3451,7 @@ const layerWsRpc = (
         const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
         const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
         const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
-      const voiceSessionService = yield* VoiceSessionService.VoiceSessionService;
+        const voiceSessionService = yield* VoiceSessionService.VoiceSessionService;
         const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
         const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
         const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
@@ -4365,7 +4365,8 @@ const layerWsRpc = (
               Effect.as({}),
             ),
           [WS_METHODS.voiceGetCredentialStatus]: () => voiceSessionService.getCredentialStatus,
-          [WS_METHODS.voiceSetCredential]: ({ apiKey }) => voiceSessionService.setCredential(apiKey),
+          [WS_METHODS.voiceSetCredential]: ({ apiKey }) =>
+            voiceSessionService.setCredential(apiKey),
           [WS_METHODS.voiceRemoveCredential]: () => voiceSessionService.removeCredential,
           [WS_METHODS.voiceCreateSession]: ({ model }) => voiceSessionService.createSession(model),
           [WS_METHODS.voiceGetParallelCredentialStatus]: () =>
@@ -4910,6 +4911,7 @@ const layerWsRpc = (
               Effect.tap(() => refreshStatusForCwd(input.cwd)),
             ),
           [WS_METHODS.vcsListRefs]: (input) => gitWorkflow.listRefs(input),
+          [WS_METHODS.vcsLogGraph]: (input) => gitWorkflow.logGraph(input),
           [WS_METHODS.vcsCreateWorktree]: (input) =>
             // A project that tracks repositories gets a task folder, as its new worktree threads do.
             taskFolders.createForProjectFolder(input, { projectCommands }).pipe(

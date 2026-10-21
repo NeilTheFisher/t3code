@@ -86,6 +86,7 @@ function makeTestWorkflowService(
     hasRefNamed: () => unimplemented("hasRefNamed"),
     status: () => unimplemented("status"),
     localStatus: () => unimplemented("localStatus"),
+    logGraph: () => unimplemented("logGraph"),
     currentBranch: () => Effect.succeed(null),
     upstreamDivergence: () => Effect.succeed(null),
     remoteStatus: () => Effect.succeed(null),
