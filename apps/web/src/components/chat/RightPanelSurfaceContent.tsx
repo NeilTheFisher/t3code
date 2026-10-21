@@ -50,6 +50,9 @@ const DevicePanel = lazyPanel(async () => ({
 }));
 const FilePreviewPanel = lazyPanel(() => import("../files/FilePreviewPanel"));
 const PullRequestDetailPanel = lazy(() => trackRequiredChunkLoad(loadPullRequestDetailPanel));
+const GitGraphPanel = lazy(() =>
+  import("../../gitGraph/GitGraphPanel").then((module) => ({ default: module.GitGraphPanel })),
+);
 
 type RightPanelTerminalProps = Omit<
   PersistentThreadTerminalPanelProps,
@@ -87,6 +90,8 @@ interface RightPanelSurfaceContentProps {
   readonly serverThreadRef: ScopedThreadRef | null;
   readonly environmentId: EnvironmentId;
   readonly visible: boolean;
+  /** Opens the diff panel scoped to a commit range picked in the graph. */
+  readonly onOpenCommitRangeDiff: (range: { from: string; to: string; label: string }) => void;
   readonly composerDraftTarget: ScopedThreadRef | DraftId;
   readonly keybindings: ResolvedKeybindingsConfig;
   readonly previewScripts: ReadonlyArray<ProjectScript> | undefined;
@@ -423,6 +428,16 @@ function SelectedSurface(props: RightPanelSurfaceContentProps) {
             props.onOpenInMainView ? () => props.onOpenInMainView?.(surface) : undefined
           }
         />
+    case "git-graph":
+      return (
+        <Suspense fallback={null}>
+          <GitGraphPanel
+            repositoryLabel={props.files.projectName}
+            environmentId={props.environmentId}
+            cwd={props.files.workspaceRoot ?? null}
+            onOpenCommitDiff={props.onOpenCommitRangeDiff}
+          />
+        </Suspense>
       );
     case "linked-thread":
       return (

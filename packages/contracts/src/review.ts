@@ -16,6 +16,11 @@ export const ReviewDiffChangeType = Schema.Literals([
   "deleted",
 ]);
 export type ReviewDiffChangeType = typeof ReviewDiffChangeType.Type;
+export const ReviewDiffPreviewCommitRange = Schema.Struct({
+  from: TrimmedNonEmptyString,
+  to: TrimmedNonEmptyString,
+});
+export type ReviewDiffPreviewCommitRange = typeof ReviewDiffPreviewCommitRange.Type;
 
 const ReviewDiffFileInput = Schema.Struct({
   path: Schema.NonEmptyString,
@@ -34,8 +39,12 @@ export const ReviewDiffPreviewInput = Schema.Struct({
   // A branch-range file read reuses its preview's merge base instead of resolving it again.
   mergeBase: Schema.optionalKey(ReviewMergeBase),
   commitSha: Schema.optional(TrimmedNonEmptyString),
+  /** Set to preview a commit range instead of the working tree or a branch. */
+  commitRange: Schema.optionalKey(ReviewDiffPreviewCommitRange),
   ignoreWhitespace: Schema.optionalKey(Schema.Boolean),
-  sourceKind: Schema.optionalKey(Schema.Literals(["working-tree", "branch-range"])),
+  sourceKind: Schema.optionalKey(
+    Schema.Literals(["working-tree", "branch-range", "commit", "commit-range"]),
+  ),
   trackedOnly: Schema.optionalKey(Schema.Boolean),
   /** From a trackedOnly result, so the complete read adds only the untracked files. */
   completionToken: Schema.optionalKey(Schema.String),
@@ -44,6 +53,7 @@ export const ReviewDiffPreviewInput = Schema.Struct({
   /** Attach per-file content fingerprints so patch caches survive unchanged refreshes. */
   includeFileFingerprints: Schema.optionalKey(Schema.Boolean),
   metadataOnly: Schema.optionalKey(Schema.Boolean),
+<<<<<<< HEAD
   file: Schema.optionalKey(ReviewDiffFileInput),
   /**
    * Files of one comparison, answered with one source each. A file with no source in the answer
@@ -55,6 +65,16 @@ export const ReviewDiffPreviewInput = Schema.Struct({
       Schema.isMinLength(1),
       Schema.isMaxLength(REVIEW_FILE_GROUP_LIMIT),
     ),
+=======
+  file: Schema.optionalKey(
+    Schema.Struct({
+      path: Schema.NonEmptyString,
+      previousPath: Schema.NullOr(Schema.NonEmptyString),
+      sourceKind: Schema.Literals(["working-tree", "branch-range", "commit", "commit-range"]),
+      // The preview's change type; the server still confirms a tracked path before relying on it.
+      changeType: Schema.optionalKey(ReviewDiffChangeType),
+    }),
+>>>>>>> fdcd4fad63 (feat(web): native git graph)
   ),
 });
 export type ReviewDiffPreviewInput = typeof ReviewDiffPreviewInput.Type;
@@ -81,6 +101,7 @@ export const ReviewDiffPreviewSourceKind = Schema.Literals([
   "working-tree",
   "branch-range",
   "commit",
+  "commit-range",
 ]);
 export type ReviewDiffPreviewSourceKind = typeof ReviewDiffPreviewSourceKind.Type;
 
