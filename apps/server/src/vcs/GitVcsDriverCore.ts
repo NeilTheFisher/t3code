@@ -6269,6 +6269,12 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       truncated: result.stdoutTruncated || commits.length > REVIEW_BRANCH_COMMIT_LIMIT,
     };
   });
+  // Commit-range titles read as `abc1234..def5678`; a `<sha>^` base loses the
+  // parent marker because the panel shows the range, not the git revision.
+  const shortRevisionForDisplay = (revision: string): string => {
+    const name = revision.replace(/^refs\/(?:heads|remotes)\//, "").replace(/(?:\^|~\d+)+$/, "");
+    return /^[0-9a-f]{7,40}$/i.test(name) ? name.slice(0, 8) : name;
+  };
 
   type ReviewTrackedDiff = {
     readonly stdout: string;
@@ -7326,6 +7332,64 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       "--unified=999999",
       ...(input.ignoreWhitespace ? ["--ignore-all-space"] : []),
     ];
+
+    if (input.commitRange) {
+      // A commit range is a pure object read: it never involves the working
+      // tree or the index, so untracked staging and merge-base resolution are
+      // skipped entirely and the preview carries this single source.
+      const { from, to } = input.commitRange;
+      const readRange = Effect.fn("GitVcsDriver.getReviewDiffPreview.commitRange")(function* (
+        args: ReadonlyArray<string>,
+      ) {
+        return yield* executeGit(
+          "GitVcsDriver.getReviewDiffPreview.commitRange",
+          cwd,
+          [...diffArgs, ...args, from, to, "--", ...pathArgs],
+          {
+            allowNonZeroExit: true,
+            maxOutputBytes: patchLimit,
+            appendTruncationMarker: true,
+          },
+        );
+      });
+      const stat = yield* readRange(["--numstat", "-z"]);
+      if (stat.exitCode !== 0) {
+        return yield* new GitCommandError({
+          operation: "GitVcsDriver.getReviewDiffPreview.commitRange",
+          cwd,
+          command: "git diff --numstat",
+          detail: "Could not read the selected commits.",
+          exitCode: stat.exitCode,
+        });
+      }
+      const files = parseReviewNumstat(stat.stdout);
+      const patch =
+        files.length === 0 ? { stdout: "", stdoutTruncated: false } : yield* readRange(["--patch"]);
+      return {
+        cwd: input.cwd,
+        generatedAt: yield* DateTime.now,
+        sources: [
+          {
+            id: "commit-range",
+            kind: "commit-range" as const,
+            title: `${shortRevisionForDisplay(from)}..${shortRevisionForDisplay(to)}`,
+            baseRef: from,
+            headRef: to,
+            diff: patch.stdout,
+            files,
+            diffHash: yield* hashDiff(patch.stdout, files),
+            truncated: patch.stdoutTruncated,
+          },
+        ],
+      };
+    }
+
+    const dirtyRef = input.file?.sourceKind === "branch-range" ? null : "HEAD";
+    const review =
+      input.file?.sourceKind === "working-tree"
+        ? { baseRef: input.baseRef ?? null, mergeBase: null }
+        : yield* resolveReviewMergeBase(cwd, repository.currentBranch, input.baseRef);
+
     const readStats = Effect.fn("GitVcsDriver.getReviewDiffPreview.stat")(function* (
       ref: string,
       env?: NodeJS.ProcessEnv,
@@ -7731,6 +7795,27 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           input.changeType === "deleted"
             ? Effect.succeed("")
             : readReviewFileAtRevision(input, commit.sha, input.newPath),
+        ],
+        { concurrency: 2 },
+      );
+      return { oldContents, newContents };
+    }
+    if (input.sourceKind === "commit-range") {
+      // Both sides of a commit range are objects, so neither side comes from the
+      // working tree the way a branch or unstaged preview does.
+      const from = input.baseRef;
+      const to = input.headRef;
+      if (from === null || to === null) {
+        return yield* reviewDiffFileError(input, "A commit range needs both revisions.");
+      }
+      const [oldContents, newContents] = yield* Effect.all(
+        [
+          input.changeType === "new"
+            ? Effect.succeed("")
+            : readReviewFileAtRevision(input, from, input.oldPath),
+          input.changeType === "deleted"
+            ? Effect.succeed("")
+            : readReviewFileAtRevision(input, to, input.newPath),
         ],
         { concurrency: 2 },
       );
@@ -8409,6 +8494,129 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       FiberMap.run(indexRefreshes, path.resolve(worktreePath)),
     );
   });
+  const logGraph: GitVcsDriver.GitVcsDriver["Service"]["logGraph"] = Effect.fn("logGraph")(
+    function* (input) {
+      const repositoryPaths = yield* resolveRepositoryPaths(input.cwd, false).pipe(
+        Effect.catchTags({
+          GitCommandError: (error) =>
+            isMissingGitCwdError(error) ? Effect.succeed(null) : Effect.fail(error),
+        }),
+      );
+      if (repositoryPaths === null) {
+        return { commits: [], currentBranch: null, truncated: false, isRepo: false };
+      }
+
+      const limit = Math.min(Math.max(input.limit ?? 300, 1), 1000);
+      const fieldSeparator = "";
+      const recordSeparator = "";
+      const revisionArgs = input.includeRemotes
+        ? ["--branches", "--tags", "--remotes"]
+        : ["--branches", "--tags"];
+      const format = ["%H", "%P", "%an", "%aI", "%s"].join(fieldSeparator) + recordSeparator;
+
+      const log = yield* executeGit(
+        "GitVcsDriver.logGraph",
+        input.cwd,
+        [
+          "log",
+          "--topo-order",
+          `--max-count=${limit + 1}`,
+          ...revisionArgs,
+          `--pretty=format:${format}`,
+        ],
+        { allowNonZeroExit: true, maxOutputBytes: 8_000_000 },
+      );
+
+      const refs = yield* executeGit(
+        "GitVcsDriver.logGraph.refs",
+        input.cwd,
+        ["for-each-ref", "--format=%(objectname)%09%(refname)"],
+        { maxOutputBytes: 8_000_000 },
+      );
+
+      const refsBySha = new Map<
+        string,
+        Array<{ kind: "head" | "branch" | "remote" | "tag"; name: string }>
+      >();
+      for (const line of refs.stdout.split("\n")) {
+        const [sha = "", refName = ""] = line.split("\t");
+        if (sha.length === 0 || refName.length === 0) continue;
+        let kind: "branch" | "remote" | "tag" | null = null;
+        let name = "";
+        if (refName.startsWith("refs/heads/")) {
+          kind = "branch";
+          name = refName.slice("refs/heads/".length);
+        } else if (refName.startsWith("refs/remotes/")) {
+          // origin/HEAD duplicates its branch tip and reads as noise in the graph.
+          if (refName.endsWith("/HEAD")) continue;
+          kind = "remote";
+          name = refName.slice("refs/remotes/".length);
+        } else if (refName.startsWith("refs/tags/")) {
+          kind = "tag";
+          name = refName.slice("refs/tags/".length);
+        }
+        if (kind === null || name.length === 0) continue;
+        const list = refsBySha.get(sha) ?? [];
+        list.push({ kind, name });
+        refsBySha.set(sha, list);
+      }
+
+      const head = yield* executeGit(
+        "GitVcsDriver.logGraph.head",
+        input.cwd,
+        ["rev-parse", "--verify", "--quiet", "HEAD"],
+        { allowNonZeroExit: true },
+      );
+      const headSha = head.exitCode === 0 ? head.stdout.trim() : "";
+      if (headSha.length > 0) {
+        const list = refsBySha.get(headSha) ?? [];
+        list.unshift({ kind: "head", name: "HEAD" });
+        refsBySha.set(headSha, list);
+      }
+
+      const branch = yield* executeGit(
+        "GitVcsDriver.logGraph.branch",
+        input.cwd,
+        ["symbolic-ref", "--short", "HEAD"],
+        { allowNonZeroExit: true },
+      );
+      const currentBranch = branch.exitCode === 0 ? branch.stdout.trim() : null;
+
+      if (log.exitCode !== 0) {
+        return { commits: [], currentBranch, truncated: false, isRepo: true };
+      }
+
+      const parsed: Array<{
+        sha: string;
+        parents: string[];
+        subject: string;
+        authorName: string;
+        authoredAt: DateTime.Utc;
+        refs: Array<{ kind: "head" | "branch" | "remote" | "tag"; name: string }>;
+      }> = [];
+      for (const record of log.stdout.split(recordSeparator)) {
+        const trimmed = record.replace(/^[\r\n]+|[\r\n]+$/g, "");
+        if (trimmed.length === 0) continue;
+        const [sha = "", parentsRaw = "", authorName = "", authoredAtRaw = "", subject = ""] =
+          trimmed.split(fieldSeparator);
+        if (sha.length === 0) continue;
+        const parents = parentsRaw.split(" ").filter((parent) => parent.length > 0);
+        const authoredAt = DateTime.makeUnsafe(authoredAtRaw);
+        const allRefs = refsBySha.get(sha) ?? [];
+        const visibleRefs = allRefs.filter(
+          (ref) => input.includeRemotes === true || ref.kind !== "remote",
+        );
+        parsed.push({ sha, parents, subject, authorName, authoredAt, refs: visibleRefs });
+      }
+
+      return {
+        commits: parsed.slice(0, limit),
+        currentBranch: currentBranch !== null && currentBranch.length > 0 ? currentBranch : null,
+        truncated: parsed.length > limit,
+        isRepo: true,
+      };
+    },
+  );
 
   // Git writes the lock reason during registration, before checkout or user hooks can run.
   const releaseWorktreeRegistration = Effect.fn("releaseWorktreeRegistration")(function* (
@@ -9987,6 +10195,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     readBranchBase,
     resolveBranchName,
     listRefs,
+    logGraph,
     createWorktree: Effect.fnUntraced(function* (input, options) {
       // Share a successful common-dir lookup across naming, unlock, and invalidation; retry null/errors.
       let cachedCommonDir: string | null = null;
