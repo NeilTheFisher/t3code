@@ -16,6 +16,8 @@ import {
   resolveIdleCompaction,
   resolveProjectProviderInstanceEnabled,
   resolveProviderInstanceEnabled,
+  resolveThreadIdleCompaction,
+  effectiveThreadWorkspaces,
   ServerSettings,
   ServerSettingsPatch,
   withIdleCompaction,
@@ -156,6 +158,53 @@ describe("resolveIdleCompaction", () => {
     );
     expect(resolveIdleCompaction(settings, ProviderInstanceId.make("claude_personal"))).toBe("off");
     expect(resolveIdleCompaction(settings, ProviderInstanceId.make("claudeAgent"))).toBe("off");
+  });
+
+  it("lets a thread outrank its instance and the global default", () => {
+    const settings = decodeServerSettings({
+      idleCompaction: "onReturn",
+      providerInstances: {
+        claude_work: { driver: "claudeAgent", config: { idleCompaction: "off" } },
+      },
+    });
+    const workThread = { providerInstanceId: ProviderInstanceId.make("claude_work") };
+    expect(resolveThreadIdleCompaction(settings, workThread, false)).toBe("off");
+    expect(
+      resolveThreadIdleCompaction(
+        settings,
+        { ...workThread, idleCompaction: "beforeCacheExpires" },
+        false,
+      ),
+    ).toBe("beforeCacheExpires");
+    expect(
+      resolveThreadIdleCompaction(
+        settings,
+        {
+          providerInstanceId: ProviderInstanceId.make("claude_personal"),
+          idleCompaction: "off",
+        },
+        false,
+      ),
+    ).toBe("off");
+    // A managed policy lock outranks the thread's own choice.
+    expect(
+      resolveThreadIdleCompaction(settings, { ...workThread, idleCompaction: "onReturn" }, true),
+    ).toBe("off");
+    expect(
+      resolveThreadIdleCompaction(
+        settings,
+        { providerInstanceId: ProviderInstanceId.make("claude_personal") },
+        false,
+      ),
+    ).toBe("onReturn");
+  });
+
+  it("reads the mode from the legacy switch, in either form servers saved it", () => {
+    expect(globalIdleCompaction(decodeServerSettings({ compactIdleThreads: true }))).toBe(
+      "beforeCacheExpires",
+    );
+    expect(globalIdleCompaction(decodeServerSettings({ compactIdleThreads: "off" }))).toBe("off");
+    expect(globalIdleCompaction(decodeServerSettings({}))).toBe("onReturn");
   });
 
   it("keeps the legacy switch a boolean, as shipped clients decode it", () => {
@@ -609,3 +658,23 @@ it.each(["chatgpt", "openai"])(
     expect(settings.speechCorrectionWord).toBe("correct");
   },
 );
+describe("effectiveThreadWorkspaces", () => {
+  it("seeds the default list when the settings snapshot predates the flag", () => {
+    // The server writes settings sparsely, so a snapshot can arrive without the
+    // key; workspaces are default-on and must not disappear with it.
+    const seeded = effectiveThreadWorkspaces({
+      sidebarThreadWorkspacesEnabled: undefined as unknown as boolean,
+      sidebarThreadWorkspaces: [],
+    });
+    expect(seeded.map((workspace) => workspace.id)).toEqual(["work", "personal"]);
+  });
+
+  it("keeps an explicitly disabled strip empty", () => {
+    expect(
+      effectiveThreadWorkspaces({
+        sidebarThreadWorkspacesEnabled: false,
+        sidebarThreadWorkspaces: [],
+      }),
+    ).toEqual([]);
+  });
+});

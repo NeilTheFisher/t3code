@@ -3,6 +3,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import { expect, it } from "@effect/vitest";
 import {
+  DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   ProjectId,
   ProviderInstanceId,
@@ -11,18 +12,24 @@ import {
   type Project as ProjectRecord,
   type ModelSelection,
   type ProjectScript,
+  type OrchestrationProjectShell,
   type RuntimeMode,
   type OrchestrationV2ThreadShell,
   ThreadId,
+  type ServerSettings as ServerSettingsShape,
 } from "@t3tools/contracts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
+import * as Ref from "effect/Ref";
+import { applyServerSettingsPatch } from "@t3tools/shared/serverSettings";
 
 import * as DocumentText from "../../../provider/DocumentText.ts";
 import { OrchestratorRuntimeModeAboveCeilingError } from "../../../orchestration-v2/Orchestrator.ts";
@@ -55,6 +62,8 @@ const clientLaunchHarness = (input: {
   readonly overrideModel?: ModelSelection;
   readonly overrideScripts?: readonly ProjectScript[];
   readonly defaultAutoPull?: boolean;
+  readonly defaultThreadWorkspaceId?: string;
+  readonly settingsRef?: Ref.Ref<ServerSettingsShape>;
   readonly launched: Array<ThreadLaunch.ThreadLaunchInput>;
   readonly workspaceRoot?: string;
   readonly checkWorktreeBase?: ThreadLaunch.ThreadLaunchService["Service"]["checkWorktreeBase"];
@@ -78,32 +87,59 @@ const clientLaunchHarness = (input: {
       getProviders: Effect.succeed(input.providers ?? []),
       refreshWorkspaceSnapshot: () => Effect.succeed(input.providers ?? []),
     }),
-    ServerSettings.layerTest({
-      fallbackModelSelection: input.fallbackModel ?? null,
-      ...(input.defaultAutoPull === undefined ? {} : { defaultAutoPull: input.defaultAutoPull }),
-      ...(input.defaultRuntimeMode === undefined
-        ? {}
-        : { defaultRuntimeMode: input.defaultRuntimeMode }),
-      ...(input.newWorktreesStartFromOrigin === undefined
-        ? {}
-        : { newWorktreesStartFromOrigin: input.newWorktreesStartFromOrigin }),
-      ...(input.defaultThreadEnvMode === undefined
-        ? {}
-        : { defaultThreadEnvMode: input.defaultThreadEnvMode }),
-      ...(input.overrideModel === undefined
-        ? {}
-        : {
-            projectSettingsFolded: true,
-            projectSettingsOverrides: {
-              [projectId]: {
-                defaultModelSelection: input.overrideModel,
-                ...(input.overrideScripts === undefined
-                  ? {}
-                  : { defaultProjectScripts: input.overrideScripts }),
-              },
-            },
-          }),
-    }),
+    input.settingsRef === undefined
+      ? ServerSettings.layerTest({
+          fallbackModelSelection: input.fallbackModel ?? null,
+          ...(input.defaultAutoPull === undefined ? {} : { defaultAutoPull: input.defaultAutoPull }),
+          ...(input.defaultRuntimeMode === undefined
+            ? {}
+            : { defaultRuntimeMode: input.defaultRuntimeMode }),
+          ...(input.newWorktreesStartFromOrigin === undefined
+            ? {}
+            : { newWorktreesStartFromOrigin: input.newWorktreesStartFromOrigin }),
+          ...(input.defaultThreadEnvMode === undefined
+            ? {}
+            : { defaultThreadEnvMode: input.defaultThreadEnvMode }),
+          ...(input.defaultThreadWorkspaceId === undefined
+            ? {}
+            : {
+                sidebarThreadWorkspacesEnabled: true,
+                sidebarThreadWorkspaces: [
+                  { id: "work", name: "Work", icon: "briefcase", tint: "info" },
+                ],
+              }),
+          ...(input.overrideModel === undefined &&
+          input.defaultThreadWorkspaceId === undefined &&
+          input.overrideScripts === undefined
+            ? {}
+            : {
+                projectSettingsFolded: input.overrideModel !== undefined,
+                projectSettingsOverrides: {
+                  [projectId]: {
+                    ...(input.overrideModel === undefined
+                      ? {}
+                      : { defaultModelSelection: input.overrideModel }),
+                    ...(input.defaultThreadWorkspaceId === undefined
+                      ? {}
+                      : { defaultThreadWorkspaceId: input.defaultThreadWorkspaceId }),
+                    ...(input.overrideScripts === undefined
+                      ? {}
+                      : { defaultProjectScripts: input.overrideScripts }),
+                  },
+                },
+              }),
+        })
+      : Layer.mock(ServerSettings.ServerSettingsService)({
+          getSettings: Ref.get(input.settingsRef),
+          updateSettings: (patch) =>
+            Effect.gen(function* () {
+              const current = yield* Ref.get(input.settingsRef!);
+              const next = applyServerSettingsPatch(current, patch);
+              yield* Ref.set(input.settingsRef!, next);
+              return next;
+            }),
+        }),
+    NodeCrypto.layer,
     Layer.succeed(McpInvocationContext.McpInvocationContext, {
       environmentId: EnvironmentId.make("environment"),
       requestNamespace: "client:session-1",
@@ -193,10 +229,15 @@ const clientLaunchHarness = (input: {
             : Option.none(),
         ),
       workspaceScanDirectory: Effect.succeed,
+      listShells: () =>
+        Effect.succeed([
+          { id: projectId, title: "Client target" } as unknown as OrchestrationProjectShell,
+        ]),
     }),
     Layer.mock(PeerForwarding.PeerForwarding)({}),
     Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
       namedProjectsRoot: "/projects",
+      ensureScratchProject: Effect.succeed({ projectId }),
       isScratchProject: () => Effect.succeed(false),
     }),
     DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer)),
@@ -227,12 +268,14 @@ it.effect(
           readonly outputSchema?: { readonly type: "object" };
           readonly runtimeMode?: RuntimeMode;
           readonly targeted?: false;
+          readonly projectRef?: string;
           readonly overrideModel?: ModelSelection;
           readonly hostedAppUrl?: string;
           readonly refusedByCeiling?: true;
         },
       ) {
-        const { targeted, overrideModel, hostedAppUrl, refusedByCeiling, ...input } = params;
+        const { targeted, overrideModel, projectRef, hostedAppUrl, refusedByCeiling, ...input } =
+          params;
         const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
         const { projectId, modelSelection, dependencies } = clientLaunchHarness({
           runtimeModeCeiling,
@@ -250,7 +293,10 @@ it.effect(
           ),
         );
         const result = yield* toolkit
-          .handle("t3_thread_launch", targeted === false ? input : { ...input, projectId })
+          .handle(
+            "t3_thread_launch",
+            targeted === false ? input : { ...input, projectId: projectRef ?? projectId },
+          )
           .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
         return { result: result.at(-1)?.result, launched, projectId, modelSelection };
       });
@@ -327,7 +373,21 @@ it.effect(
         title: "Fix",
         targeted: false,
       });
-      expect(untargeted.result).toMatchObject({ code: "target_required" });
+      expect(untargeted.result).toMatchObject({ projectId: untargeted.projectId });
+      expect(untargeted.launched[0]?.projectId).toBe(untargeted.projectId);
+
+      const byTitle = yield* launchWith("full-access", "full-access", {
+        title: "Fix",
+        projectRef: "client target",
+      });
+      expect(byTitle.launched[0]?.projectId).toBe(byTitle.projectId);
+
+      const unknownProject = yield* launchWith("full-access", "full-access", {
+        title: "Fix",
+        projectRef: "nope",
+      });
+      expect(unknownProject.result).toMatchObject({ code: "invalid_request" });
+      expect(unknownProject.launched).toHaveLength(0);
 
       const overrideModel = {
         instanceId: ProviderInstanceId.make("codex"),
@@ -650,6 +710,98 @@ it.effect("a launch retried with the same clientRequestId replays the first one"
     expect(ids[2]).not.toEqual(ids[0]);
     // Without a key every launch is new.
     expect(ids[3]).not.toEqual(ids[4]);
+  }),
+);
+
+it.effect("a launch key of any length or content gives a short id and never a defect", () =>
+  Effect.gen(function* () {
+    const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+    const { projectId, dependencies } = clientLaunchHarness({
+      runtimeModeCeiling: "auto",
+      launched,
+    });
+    const toolkit = yield* ProjectToolkit.pipe(
+      Effect.provide(
+        McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(Layer.provide(dependencies)),
+      ),
+    );
+    const launch = (clientRequestId: string) =>
+      toolkit
+        .handle("t3_thread_launch", { title: "Fix", projectId, clientRequestId })
+        .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+
+    // Percent-encoding would grow this six times; scratch folders are named from the id.
+    yield* launch("\u00e9".repeat(256));
+    expect(launched.map((input) => input.commandId)).toEqual([
+      expect.stringMatching(/^mcp:launch:[0-9a-f]{64}$/),
+    ]);
+
+    const loneSurrogate = yield* launch("key-\ud800").pipe(Effect.exit);
+    expect(Exit.isFailure(loneSurrogate) && Cause.hasDies(loneSurrogate.cause)).toBe(false);
+    expect(launched).toHaveLength(1);
+  }),
+);
+
+it.effect("a retried launch replays after the project loses its default model", () =>
+  Effect.gen(function* () {
+    const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+    const { projectId, modelSelection, projectDefaults, dependencies } = clientLaunchHarness({
+      runtimeModeCeiling: "auto",
+      launched,
+    });
+    const toolkit = yield* ProjectToolkit.pipe(
+      Effect.provide(
+        McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(Layer.provide(dependencies)),
+      ),
+    );
+    const launch = toolkit
+      .handle("t3_thread_launch", { title: "Fix", projectId, clientRequestId: "fix-1" })
+      .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+
+    yield* launch;
+    projectDefaults.model = null;
+    const retried = (yield* launch).at(-1)?.result;
+    expect(retried).toMatchObject({ projectId, modelSelection });
+    expect(launched.map((input) => input.threadId)).toEqual([
+      launched[0]?.threadId,
+      launched[0]?.threadId,
+    ]);
+  }),
+);
+
+it.effect("a launch files the thread into the project's default workspace", () =>
+  Effect.gen(function* () {
+    const projectId = ProjectId.make("project:client-target");
+    const settingsRef = yield* Ref.make<ServerSettingsShape>({
+      ...DEFAULT_SERVER_SETTINGS,
+      sidebarThreadWorkspacesEnabled: true,
+      sidebarThreadWorkspaces: [{ id: "work", name: "Work", icon: "briefcase", tint: "info" }],
+      projectSettingsFolded: false,
+      projectSettingsOverrides: { [projectId]: { defaultThreadWorkspaceId: "work" } },
+    });
+    const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+    const { dependencies } = clientLaunchHarness({
+      runtimeModeCeiling: "auto",
+      launched,
+      defaultThreadWorkspaceId: "work",
+      settingsRef,
+    });
+    const toolkit = yield* ProjectToolkit.pipe(
+      Effect.provide(
+        McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(Layer.provide(dependencies)),
+      ),
+    );
+    const events = yield* toolkit
+      .handle("t3_thread_launch", { title: "Fix", projectId })
+      .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+
+    expect(events.at(-1)?.result).toMatchObject({ threadId: expect.anything() });
+    const settings = yield* Ref.get(settingsRef);
+    const threadId = launched[0]?.threadId;
+    expect(threadId).toBeDefined();
+    expect(settings.sidebarThreadWorkspaceAssignments[`environment:${String(threadId)}`]).toBe(
+      "work",
+    );
   }),
 );
 
