@@ -56,6 +56,7 @@ import {
   ProviderOptionSelectionValue,
 } from "./model.ts";
 import { ModelSelection } from "./modelSelection.ts";
+import { ThreadWorkspaceRef } from "./settings.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 
 const OrchestratorMcpPrompt = TrimmedNonEmptyString.check(Schema.isMaxLength(120_000));
@@ -519,6 +520,7 @@ export const OrchestratorMcpThreadListItem = Schema.Struct({
   delegatedFrom: Schema.optional(OrchestrationV2DelegatedFrom),
   /** Set on archived threads only. */
   archivedAt: Schema.optional(IsoDateTime),
+  workspace: Schema.NullOr(ThreadWorkspaceRef),
   itemCount: NonNegativeInt,
   createdAt: IsoDateTime,
   updatedAt: IsoDateTime,

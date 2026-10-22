@@ -91,8 +91,11 @@ import {
   type ServerProviderModel,
 } from "@t3tools/contracts/server";
 import {
+  effectiveThreadWorkspaces,
   resolveProjectProviderInstanceEnabled,
+  threadWorkspaceAssignmentKey,
   type ServerSettings as ServerSettingsValues,
+  type ThreadWorkspaceRef,
 } from "@t3tools/contracts/settings";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import {
@@ -1191,6 +1194,7 @@ function listItemFromShell(
   scope: McpInvocationScope,
   shell: OrchestrationV2ThreadShell,
   nowMs: number,
+  workspace: ThreadWorkspaceRef | null,
 ): OrchestratorMcpThreadListItem {
   return {
     threadId: shell.id,
@@ -1219,6 +1223,7 @@ function listItemFromShell(
     ...orchestratorMcpThreadMovedTo(shell),
     ...(shell.delegatedFrom == null ? {} : { delegatedFrom: shell.delegatedFrom }),
     ...(shell.archivedAt == null ? {} : { archivedAt: DateTime.formatIso(shell.archivedAt) }),
+    workspace,
     itemCount: shell.visibleItemCount,
     createdAt: DateTime.formatIso(shell.createdAt),
     updatedAt: DateTime.formatIso(shell.updatedAt),
@@ -4265,6 +4270,21 @@ const make = Effect.gen(function* () {
       const listFailure = (error: unknown) =>
         failure("orchestration_error", `Unable to list threads: ${errorMessage(error)}`);
       const archived = input.archived === true;
+      const settings = yield* serverSettings.getSettings.pipe(
+        Effect.mapError((error) =>
+          failure("orchestration_error", `Unable to read settings: ${error.message}`),
+        ),
+      );
+      const workspaces = effectiveThreadWorkspaces(settings);
+      const workspaceById = new Map(workspaces.map((workspace) => [workspace.id, workspace]));
+      const workspaceFor = (threadId: ThreadId): ThreadWorkspaceRef | null => {
+        const assigned =
+          settings.sidebarThreadWorkspaceAssignments[
+            threadWorkspaceAssignmentKey(scope.environmentId, threadId)
+          ];
+        const workspace = assigned === undefined ? undefined : workspaceById.get(assigned);
+        return workspace === undefined ? null : { id: workspace.id, name: workspace.name };
+      };
       // An empty list is no filter: clients that fill every optional field send `[]`.
       const statuses =
         input.statuses === undefined || input.statuses.length === 0
@@ -4387,7 +4407,11 @@ const make = Effect.gen(function* () {
       const page = counted.flatMap(({ id }) => shells.get(id) ?? []);
       const currentThreadId = parent?.thread.id ?? null;
       const rows = page.map((shell) =>
-        threadListRowFor(scope, projectId, listItemFromShell(scope, shell, nowMs)),
+        threadListRowFor(
+          scope,
+          projectId,
+          listItemFromShell(scope, shell, nowMs, workspaceFor(shell.id)),
+        ),
       );
       const kept = threadListRowsWithinBudget({ projectId, currentThreadId, total }, rows);
       // A page cut short for size resumes at the first thread left out.

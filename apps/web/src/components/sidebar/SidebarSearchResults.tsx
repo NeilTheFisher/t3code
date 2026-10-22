@@ -3,7 +3,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/model
 import { threadSearchMatchKey } from "@t3tools/client-runtime/state/thread-search";
 import { useGT } from "gt-react";
 import { ArrowUpLeftIcon } from "lucide-react";
-import type { ComponentProps, RefObject } from "react";
+import { Fragment, type ComponentProps, type RefObject } from "react";
 import { createStore, useStore } from "zustand";
 
 import { cn } from "~/lib/utils";
@@ -102,6 +102,8 @@ export function SidebarThreadSearchResults({
 }: {
   listRef: RefObject<HTMLUListElement | null>;
   results: ReadonlyArray<EnvironmentThreadShell>;
+  /** Index of the first result outside the active workspace, labelled above it. */
+  otherWorkspacesStartIndex?: number | null | undefined;
   resultKeys: ReadonlyArray<string>;
   highlight: SearchHighlight;
   /** A highlight that left the results, which scrolls into view if it comes back. */
@@ -147,8 +149,20 @@ export function SidebarThreadSearchResults({
           thread.branchPullRequest != null ||
           (thread.pullRequests?.length ?? 0) > 0;
         return (
-          <SidebarSearchResultRow
-            key={threadKey}
+          <Fragment key={threadKey}>
+            {index === props.otherWorkspacesStartIndex ? (
+              <li
+                aria-hidden="true"
+                className="flex items-center gap-2 px-2 pt-3 pb-1"
+                role="presentation"
+              >
+                <span className="text-2xs font-medium text-sidebar-muted-foreground">
+                  Other workspaces
+                </span>
+                <span className="h-px flex-1 bg-sidebar-border" />
+              </li>
+            ) : null}
+            <SidebarSearchResultRow
             isSettled={props.settledThreadKeys.has(threadKey)}
             thread={thread}
             project={props.projectByKey.get(projectKey) ?? null}
@@ -174,6 +188,7 @@ export function SidebarThreadSearchResults({
             onContextMenu={props.onContextMenu}
             onFileDropThreads={props.onFileDropThreads}
           />
+          </Fragment>
         );
       })}
     </ul>

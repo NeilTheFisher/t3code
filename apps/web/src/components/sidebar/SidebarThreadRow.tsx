@@ -117,6 +117,8 @@ import {
   type SidebarDropVerb,
   type SidebarSection,
   resolveThreadLastVisitedAt,
+  isSidebarRowMarkUnreadGesture,
+  shouldRecedeSidebarThread,
   resolveWorkingStartedAt,
   useRetainedValue,
   withoutRemovedCheckout,
@@ -124,6 +126,7 @@ import {
   setFileDragActive,
 } from "../Sidebar.logic";
 import { resolveLocalCheckoutBranchMismatch } from "../BranchToolbar.logic";
+import { threadWorkspaceDotClass } from "./threadWorkspaces";
 import {
   ThreadLinkedIssueBadgeControl,
   ThreadPullRequestBadgeControl,
@@ -902,6 +905,8 @@ type SidebarThreadRowProps = {
   multiplePullRequestsSupported: boolean;
   isPinned: boolean;
   sortable?: SortableThreadRowBag | undefined;
+  // Shown only while the list is unfiltered: the strip's filter already scopes it.
+  threadWorkspace?: { readonly name: string; readonly tint: string } | null;
   dropVerb: SidebarDropVerb | null;
   dragOverPinned: boolean;
   sweepAction: SidebarSweepAction | null;
@@ -948,6 +953,7 @@ type SidebarThreadRowProps = {
   onUnsnooze: (threadRef: ScopedThreadRef) => void;
   onUnpin: (threadRef: ScopedThreadRef) => void;
   onAcknowledgeWoke: (threadRef: ScopedThreadRef, visitedAt: string) => void;
+  onMarkUnread: (threadRef: ScopedThreadRef) => void;
   onFileDropThreads?: ((threadRef: ScopedThreadRef, files: File[]) => void) | undefined;
   /** A sample row in the layout editor: no live git, pull request or issue lookups, no hover card. */
   preview?: boolean | undefined;
@@ -1026,6 +1032,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     onCommitRename,
     onContextMenu,
     onFileDropThreads,
+    onMarkUnread,
     onRenameTitleChange,
     onSettle,
     onActionSweepStart,
@@ -1202,6 +1209,18 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     if (event.key !== "Enter" && event.key !== " ") return;
     event.preventDefault();
     onThreadActivate(threadRef);
+  };
+  // Middle click is the row's mark-unread gesture, so it never starts the
+  // browser's middle-click autoscroll.
+  const handleRowMouseDown = (event: ReactMouseEvent) => {
+    if (event.button !== 1) return;
+    event.preventDefault();
+  };
+  const handleRowAuxClick = (event: ReactMouseEvent) => {
+    if (!isSidebarRowMarkUnreadGesture(event.button, event.target)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    onMarkUnread(threadRef);
   };
   const handleDoubleClick = (event: ReactMouseEvent) => {
     if (
@@ -1439,6 +1458,20 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       ) : null}
     </span>
   );
+
+  // Which workspace a thread is filed in is otherwise invisible in the unfiltered list.
+  const threadWorkspaceChip = props.threadWorkspace ? (
+    <span className="inline-flex min-w-0 shrink items-center gap-1 text-3xs text-secondary-label">
+      <span
+        aria-hidden
+        className={cn(
+          "size-1.5 shrink-0 rounded-full",
+          threadWorkspaceDotClass(props.threadWorkspace.tint),
+        )}
+      />
+      <span className="max-w-16 truncate">{props.threadWorkspace.name}</span>
+    </span>
+  ) : null;
 
   const prBadgeShape = useSharedThreadPullRequestBadge(
     thread.environmentId,
@@ -1988,6 +2021,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               onPointerEnter={intentPrefetch.onPointerEnter}
               onPointerLeave={intentPrefetch.onPointerLeave}
               onPointerDown={intentPrefetch.onPointerDown}
+              onMouseDown={handleRowMouseDown}
+              onAuxClick={handleRowAuxClick}
               onDoubleClick={handleDoubleClick}
               onKeyDown={handleKeyDown}
               onContextMenu={handleContextMenu}
@@ -2016,6 +2051,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             {outline && shows("projectIcon") ? projectFavicon : null}
             {draftIndicator}
             {title}
+            {threadWorkspaceChip}
             {outline ? (
               // The title keeps most of the line: a long machine name truncates first.
               <span className="flex max-w-[40%] min-w-0 items-center gap-1.5">
@@ -2215,6 +2251,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             onPointerEnter={intentPrefetch.onPointerEnter}
             onPointerLeave={intentPrefetch.onPointerLeave}
             onPointerDown={intentPrefetch.onPointerDown}
+            onMouseDown={handleRowMouseDown}
+            onAuxClick={handleRowAuxClick}
             onDoubleClick={handleDoubleClick}
             onKeyDown={handleKeyDown}
             onContextMenu={handleContextMenu}
@@ -2361,6 +2399,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                   : "h-5 items-center",
               )}
             >
+              {threadWorkspaceChip}
               {titleLineItems}
             </div>
           )}
@@ -2402,6 +2441,8 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
     source: ContextMenuSource,
   ) => void;
   onFileDropThreads: (threadRef: ScopedThreadRef, files: File[]) => void;
+  /** Search rows use the sidebar's pointer sensor directly; they are not sortable. */
+  onDragStart: (event: PointerEvent) => void;
 }) {
   const messages = useMessages();
   const thread =
@@ -2520,6 +2561,9 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
             // the results close, and its recovery scrolls the list away from the opened thread.
             // dnd-kit ignores a prevented press, so the drag listener runs first.
             onPointerDown={(event) => {
+              if (event.nativeEvent.isPrimary && event.nativeEvent.button === 0) {
+                props.onDragStart(event.nativeEvent);
+              }
               dragListeners?.onPointerDown?.(event);
               event.preventDefault();
             }}
