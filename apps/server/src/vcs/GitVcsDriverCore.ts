@@ -485,6 +485,40 @@ function parseWorktreeBranchPaths(stdout: string): ReadonlyMap<string, string> {
   return worktreePaths;
 }
 
+/**
+ * `git worktree list --porcelain -z` fields are NUL-separated per checkout; the
+ * primary checkout is the one whose path is the requested repository root.
+ */
+function parseWorktreeEntries(
+  stdout: string,
+): ReadonlyArray<{ path: string; branch: string | null; head: string }> {
+  const entries: Array<{ path: string; branch: string | null; head: string }> = [];
+  let current: { path: string; branch: string | null; head: string } | null = null;
+
+  const flush = () => {
+    if (current !== null && current.path.length > 0) entries.push(current);
+    current = null;
+  };
+
+  for (const field of stdout.split("\0")) {
+    if (field === "") {
+      flush();
+    } else if (field.startsWith("worktree ")) {
+      flush();
+      current = { path: field.slice("worktree ".length), branch: null, head: "" };
+    } else if (current === null) {
+      continue;
+    } else if (field.startsWith("HEAD ")) {
+      current.head = field.slice("HEAD ".length);
+    } else if (field.startsWith("branch refs/heads/")) {
+      current.branch = field.slice("branch refs/heads/".length);
+    }
+  }
+  flush();
+
+  return entries;
+}
+
 function splitNullSeparatedPaths(input: string, truncated: boolean): string[] {
   const parts = input.split("\0");
   if (parts.length === 0) return [];
@@ -7327,11 +7361,79 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
     const diffArgs = [
       ...REVIEW_DIFF_ARGS,
       "--minimal",
-      // Review previews carry full-file context; the client collapses and
-      // expands omitted regions itself (`useExpandedFileDiff`).
-      "--unified=999999",
       ...(input.ignoreWhitespace ? ["--ignore-all-space"] : []),
     ];
+
+    if (input.submodule) {
+      // A submodule's commits live in its own repository, so this reads that work
+      // tree; without a `to` revision it compares `from` to the working tree.
+      const { path: submodulePath, from, to } = input.submodule;
+      const submoduleCwd = path.join(cwd, submodulePath);
+      // A missing directory cannot even spawn git, so every failure here means
+      // the same thing: no usable submodule work tree at that path.
+      const isWorkTree = yield* executeGit(
+        "GitVcsDriver.getReviewDiffPreview.submoduleRoot",
+        submoduleCwd,
+        ["rev-parse", "--is-inside-work-tree"],
+        { allowNonZeroExit: true },
+      ).pipe(Effect.catchTags({ GitCommandError: () => Effect.succeed(null) }));
+      if (isWorkTree === null || isWorkTree.exitCode !== 0) {
+        return yield* new GitCommandError({
+          operation: "GitVcsDriver.getReviewDiffPreview.submodule",
+          cwd: submoduleCwd,
+          command: "git rev-parse --is-inside-work-tree",
+          detail: `'${submodulePath}' is not a checked-out git submodule in this repository.`,
+          exitCode: isWorkTree?.exitCode ?? 1,
+        });
+      }
+      const revisions = to === undefined ? [from] : [from, to];
+      const compared =
+        to === undefined
+          ? shortRevisionForDisplay(from)
+          : `${shortRevisionForDisplay(from)}..${shortRevisionForDisplay(to)}`;
+      const stat = yield* executeGit(
+        "GitVcsDriver.getReviewDiffPreview.submodule.stat",
+        submoduleCwd,
+        [...diffArgs, "--numstat", "-z", ...revisions],
+        { allowNonZeroExit: true, maxOutputBytes: REVIEW_METADATA_MAX_OUTPUT_BYTES },
+      );
+      if (stat.exitCode !== 0) {
+        return yield* new GitCommandError({
+          operation: "GitVcsDriver.getReviewDiffPreview.submodule",
+          cwd: submoduleCwd,
+          command: "git diff --numstat",
+          detail: `Could not compare ${submodulePath} at ${compared}; the submodule commits may not be present locally.`,
+          exitCode: stat.exitCode,
+        });
+      }
+      const submoduleFiles = parseReviewNumstat(stat.stdout);
+      const patch =
+        submoduleFiles.length === 0
+          ? { stdout: "", stdoutTruncated: false }
+          : yield* executeGit(
+              "GitVcsDriver.getReviewDiffPreview.submodule.patch",
+              submoduleCwd,
+              [...diffArgs, "--patch", ...revisions],
+              { allowNonZeroExit: true, maxOutputBytes: patchLimit, appendTruncationMarker: true },
+            );
+      return {
+        cwd: input.cwd,
+        generatedAt: yield* DateTime.now,
+        sources: [
+          {
+            id: "submodule-range",
+            kind: "submodule-range" as const,
+            title: `${submodulePath} ${compared}`,
+            baseRef: from,
+            headRef: to ?? null,
+            diff: patch.stdout,
+            files: submoduleFiles,
+            diffHash: yield* hashDiff(patch.stdout, submoduleFiles),
+            truncated: patch.stdoutTruncated,
+          },
+        ],
+      };
+    }
 
     if (input.commitRange) {
       // A commit range is a pure object read: it never involves the working
@@ -7384,9 +7486,9 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       };
     }
 
-    const dirtyRef = input.file?.sourceKind === "branch-range" ? null : "HEAD";
+    const dirtyRef = sourceKind === "branch-range" ? null : "HEAD";
     const review =
-      input.file?.sourceKind === "working-tree"
+      sourceKind === "working-tree"
         ? { baseRef: input.baseRef ?? null, mergeBase: null }
         : yield* resolveReviewMergeBase(cwd, repository.currentBranch, input.baseRef);
 
@@ -7795,6 +7897,33 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           input.changeType === "deleted"
             ? Effect.succeed("")
             : readReviewFileAtRevision(input, commit.sha, input.newPath),
+        ],
+        { concurrency: 2 },
+      );
+      return { oldContents, newContents };
+    }
+    if (input.sourceKind === "submodule-range") {
+      const submodulePath = input.submodulePath;
+      if (submodulePath === undefined || input.baseRef === null) {
+        return yield* reviewDiffFileError(
+          input,
+          "A submodule range needs the submodule path, not just its revisions.",
+        );
+      }
+      const submoduleCwd = path.join(input.cwd, submodulePath);
+      const submoduleInput = { ...input, cwd: submoduleCwd };
+      // A null head is the submodule's working tree, so the new side is read from
+      // disk inside the submodule rather than from a revision.
+      const [oldContents, newContents] = yield* Effect.all(
+        [
+          input.changeType === "new"
+            ? Effect.succeed("")
+            : readReviewFileAtRevision(submoduleInput, input.baseRef, input.oldPath),
+          input.changeType === "deleted"
+            ? Effect.succeed("")
+            : input.headRef === null
+              ? readWorkingTreeReviewFile(submoduleInput, submoduleCwd)
+              : readReviewFileAtRevision(submoduleInput, input.headRef, input.newPath),
         ],
         { concurrency: 2 },
       );
@@ -8582,8 +8711,84 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
       );
       const currentBranch = branch.exitCode === 0 ? branch.stdout.trim() : null;
 
+      // The graph marks the working tree rather than inventing a commit for it.
+      // Porcelain output quotes paths that need it, so counting lines is safe;
+      // the line totals come from the tracked diff, which `HEAD` can measure.
+      const workingTreeResult = yield* executeGit(
+        "GitVcsDriver.logGraph.workingTree",
+        input.cwd,
+        ["status", "--porcelain"],
+        { allowNonZeroExit: true, maxOutputBytes: 4_000_000 },
+      );
+      const numstatResult = yield* executeGit(
+        "GitVcsDriver.logGraph.workingTree.numstat",
+        input.cwd,
+        ["diff", "--numstat", "HEAD"],
+        { allowNonZeroExit: true, maxOutputBytes: REVIEW_METADATA_MAX_OUTPUT_BYTES },
+      );
+      const worktreeListResult = yield* executeGit(
+        "GitVcsDriver.logGraph.worktrees",
+        input.cwd,
+        ["worktree", "list", "--porcelain", "-z"],
+        { allowNonZeroExit: true, maxOutputBytes: 1_000_000 },
+      );
+      const listedWorktrees =
+        worktreeListResult.exitCode === 0 ? parseWorktreeEntries(worktreeListResult.stdout) : [];
+      // Bounded so a repository with many checkouts cannot turn one graph read
+      // into an unbounded burst of git calls.
+      const WORKTREE_STATUS_MAX = 24;
+      const worktrees = yield* Effect.forEach(
+        listedWorktrees.slice(0, WORKTREE_STATUS_MAX),
+        (entry) =>
+          executeGit(
+            "GitVcsDriver.logGraph.worktrees.status",
+            entry.path,
+            ["status", "--porcelain"],
+            { allowNonZeroExit: true, maxOutputBytes: 4_000_000 },
+          ).pipe(
+            Effect.map((status) => ({
+              path: entry.path,
+              branch: entry.branch,
+              head: entry.head,
+              // Git lists the repository's own worktree first.
+              isMain: entry.path === listedWorktrees[0]?.path,
+              isCurrent: entry.path === repositoryPaths.worktreeRoot,
+              dirty:
+                status.exitCode === 0 &&
+                status.stdout.split("\n").some((line) => line.trim().length > 0),
+            })),
+          ),
+        { concurrency: 4 },
+      );
+
+      const workingTree = (() => {
+        if (workingTreeResult.exitCode !== 0) return undefined;
+        const changedFiles = workingTreeResult.stdout
+          .split("\n")
+          .filter((line) => line.trim().length > 0).length;
+        if (changedFiles === 0) return undefined;
+        let additions = 0;
+        let deletions = 0;
+        if (numstatResult.exitCode === 0) {
+          for (const line of numstatResult.stdout.split("\n")) {
+            const [added = "", removed = ""] = line.split("\t");
+            // Binary files report "-" instead of a count.
+            if (/^\d+$/.test(added)) additions += Number(added);
+            if (/^\d+$/.test(removed)) deletions += Number(removed);
+          }
+        }
+        return { changedFiles, additions, deletions };
+      })();
+
       if (log.exitCode !== 0) {
-        return { commits: [], currentBranch, truncated: false, isRepo: true };
+        return {
+          commits: [],
+          currentBranch,
+          truncated: false,
+          isRepo: true,
+          ...(workingTree ? { workingTree } : {}),
+          ...(worktrees.length > 0 ? { worktrees } : {}),
+        };
       }
 
       const parsed: Array<{
@@ -8614,6 +8819,8 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         currentBranch: currentBranch !== null && currentBranch.length > 0 ? currentBranch : null,
         truncated: parsed.length > limit,
         isRepo: true,
+        ...(workingTree ? { workingTree } : {}),
+        ...(worktrees.length > 0 ? { worktrees } : {}),
       };
     },
   );
@@ -9918,8 +10125,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
 
       yield* refuseOptionLikeRefName("GitVcsDriver.switchRef", input.cwd, checkoutArgs.at(-1));
 
-      // Created before the checkout so the shared-config lock is not held while files are written.
-      // Not rolled back on failure: Git may already have switched HEAD to it (post-checkout hooks).
+      // A stale ref must not turn into a path checkout that discards local edits.
       if (newTrackingBranch) {
         const startRef = `refs/remotes/${input.refName}`;
         yield* executeGitWithStableDiagnostics(
@@ -9953,7 +10159,8 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         input.cwd,
         [...checkoutArgs, "--"],
         {
-          // Killing a checkout midway (large or LFS repos) leaves a half-updated working tree.
+          // A slow checkout is legitimate (LFS smudge, post-checkout hooks) and it
+          // holds no shared-config lock, so no fixed deadline kills it halfway.
           timeoutMs: null,
           allowNonZeroExit: true,
           // Creating a branch writes its upstream; Git also guesses a remote branch for a missing name.

@@ -87,6 +87,14 @@ export function RightPanelSurfaceContent(props: {
   readonly visible: boolean;
   /** Opens the diff panel scoped to a commit range picked in the graph. */
   readonly onOpenCommitRangeDiff: (range: { from: string; to: string; label: string }) => void;
+  /** Opens the diff panel on the checkout's uncommitted changes. */
+  readonly onOpenWorkingTreeDiff: () => void;
+  /** The project whose repository the graph reads, for matching root-checkout threads. */
+  readonly projectId: string | null;
+  /** Starts a thread bound to an existing checkout. */
+  readonly onStartThreadInWorktree: (input: { path: string; branch: string | null }) => void;
+  /** Opens the diff panel on one checkout's uncommitted work. */
+  readonly onOpenCheckoutUncommitted: (input: { cwd: string; label: string }) => void;
   readonly composerDraftTarget: ScopedThreadRef | DraftId;
   readonly keybindings: ResolvedKeybindingsConfig;
   readonly previewScripts: ReadonlyArray<ProjectScript> | undefined;
@@ -270,6 +278,7 @@ export function RightPanelSurfaceContent(props: {
           parentPanel={props.sideChatParentPanel}
           onClose={() => onCloseSurface(surface)}
         />
+      );
     case "git-graph":
       return (
         <Suspense fallback={null}>
@@ -278,6 +287,10 @@ export function RightPanelSurfaceContent(props: {
             environmentId={props.environmentId}
             cwd={props.files.workspaceRoot ?? null}
             onOpenCommitDiff={props.onOpenCommitRangeDiff}
+            onOpenWorkingTreeDiff={props.onOpenWorkingTreeDiff}
+            projectId={props.projectId}
+            onStartThreadInWorktree={props.onStartThreadInWorktree}
+            onOpenCheckoutUncommitted={props.onOpenCheckoutUncommitted}
           />
         </Suspense>
       );

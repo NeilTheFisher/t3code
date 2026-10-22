@@ -1,5 +1,6 @@
 import {
   CloudIcon,
+  FileDiffIcon,
   FolderGit2Icon,
   GitBranchIcon,
   GitCommitHorizontalIcon,
@@ -14,6 +15,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
   useEffect,
+  useEffectEvent,
   useRef,
   useState,
 } from "react";
@@ -22,6 +24,8 @@ import {
   AuthSourceControlWriteScope,
   type ContextMenuItem,
   type EnvironmentId,
+  type VcsGraphWorkingTree,
+  type VcsGraphWorktree,
   type VcsLogGraphResult,
 } from "@t3tools/contracts";
 import {
@@ -32,6 +36,7 @@ import * as DateTime from "effect/DateTime";
 import { readLocalApi } from "~/localApi";
 import { cn } from "~/lib/utils";
 import { useEnvironmentScope } from "~/state/session";
+import { useThreadShells } from "~/state/entities";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { vcsEnvironment } from "~/state/vcs";
 
@@ -44,7 +49,9 @@ import { PullRequestGlyph } from "../components/pullRequest/pullRequestIcons";
 import { Button } from "../components/ui/button";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
 import { commitDragText } from "./commitDrag";
+import { graphWorktrees, type WorktreeThreadLink } from "./graphWorktrees";
 import { layoutGraph, type GraphRow } from "./graphLayout";
+import { Link } from "@tanstack/react-router";
 import {
   partitionCommitRuns,
   resolveGraphSelection,
@@ -61,6 +68,8 @@ const LANE_INSET = 9;
 
 // The selected run is outlined as one block. An outline never affects layout, so
 // selecting a row cannot shift the graph sideways.
+const EMPTY_CHECKOUTS: ReadonlyArray<VcsGraphWorktree> = [];
+
 const SELECTION_OUTLINE = "2px solid color-mix(in oklab, var(--primary) 60%, transparent)";
 
 const LANE_COLORS = [
@@ -80,7 +89,13 @@ const THREAD_COLORS = [
 
 type PanelView = "graph" | "worktrees";
 
-function toGraphData(result: VcsLogGraphResult, repository: string): MockGraphData {
+function toGraphData(
+  result: VcsLogGraphResult,
+  repository: string,
+  threads: ReadonlyArray<MockThread>,
+  threadLinks: ReadonlyArray<WorktreeThreadLink>,
+  projectId: string | null,
+): MockGraphData {
   return {
     repository,
     currentBranch: result.currentBranch ?? "HEAD",
@@ -97,8 +112,8 @@ function toGraphData(result: VcsLogGraphResult, repository: string): MockGraphDa
       turn: null,
       pullRequest: null,
     })),
-    threads: [],
-    worktrees: [],
+    threads,
+    worktrees: graphWorktrees(result.worktrees, threadLinks, projectId),
     observedAt: new Date(),
   };
 }
@@ -221,7 +236,7 @@ function RefBadge(props: {
   current: boolean;
   className?: string;
 }) {
-  const { kind, name, current, className } = props;
+  const { kind, name, current } = props;
   const Icon = kind === "tag" ? TagIcon : kind === "remote" ? CloudIcon : GitBranchIcon;
   return (
     <span
@@ -336,6 +351,11 @@ function CommitRow(props: {
   threadColor: (id: string) => string;
   onSelect: (event: ReactMouseEvent) => void;
   onOpenDiff: () => void;
+  /** The checkout's uncommitted state, shown on the checked-out commit. */
+  uncommitted: VcsGraphWorkingTree | null;
+  /** Every checkout of this repository sitting on this commit. */
+  checkouts: ReadonlyArray<VcsGraphWorktree>;
+  onOpenWorkingTreeDiff: () => void;
   /** Null when the panel has no resolved checkout, which a commit chip requires. */
   repositoryPath: string | null;
   onFilterThread: (id: string) => void;
@@ -352,6 +372,9 @@ function CommitRow(props: {
     threadColor,
     onSelect,
     onOpenDiff,
+    uncommitted,
+    checkouts,
+    onOpenWorkingTreeDiff,
     repositoryPath,
     onFilterThread,
     onOpenMenu,
@@ -438,6 +461,20 @@ function CommitRow(props: {
           {isHead ? (
             <RefBadge kind="head" name="HEAD" current className="@max-[26rem]/graph:hidden" />
           ) : null}
+          {isHead && uncommitted !== null ? (
+            <button
+              type="button"
+              aria-label={`Open ${uncommitted.changedFiles} uncommitted changes, +${uncommitted.additions} -${uncommitted.deletions}`}
+              onClick={(event) => {
+                event.stopPropagation();
+                onOpenWorkingTreeDiff();
+              }}
+              className="inline-flex shrink-0 items-center gap-1 rounded-sm border border-warning/25 bg-warning/10 px-1 py-px text-3xs leading-4 font-medium text-warning-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
+            >
+              <span aria-hidden className="size-1.5 rounded-full bg-warning" />
+              {uncommitted.changedFiles} uncommitted
+            </button>
+          ) : null}
           {commit.refs
             .filter((ref) => ref.kind !== "head")
             .slice(0, 2)
@@ -454,6 +491,33 @@ function CommitRow(props: {
               +{commit.refs.filter((ref) => ref.kind !== "head").length - 2}
             </span>
           ) : null}
+          {/* A commit can be checked out in several worktrees at once, and the one
+              the graph was opened from is only one of them. Naming each checkout
+              here is what explains why two threads' graphs differ. */}
+          {checkouts.map((checkout) => (
+            <span
+              key={checkout.path}
+              aria-label={`${checkout.path}${checkout.dirty ? " (uncommitted changes)" : ""}${
+                checkout.isCurrent ? ", this graph's checkout" : ""
+              }`}
+              className={cn(
+                "inline-flex max-w-32 shrink-0 items-center gap-1 rounded-sm border px-1 py-px align-middle text-3xs leading-4 font-medium",
+                checkout.isCurrent
+                  ? "border-primary/25 bg-primary/10 text-primary"
+                  : "border-border/70 bg-muted/60 text-muted-foreground",
+              )}
+            >
+              <FolderGit2Icon className="size-2.5 shrink-0" />
+              <span className="truncate">{checkout.branch ?? "detached"}</span>
+              {checkout.dirty ? (
+                <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-warning" />
+              ) : null}
+              <span className="sr-only">
+                {checkout.isMain ? " (main checkout)" : " (worktree)"}
+                {checkout.isCurrent ? " (this graph's checkout)" : ""}
+              </span>
+            </span>
+          ))}
           <span
             className={cn(
               "min-w-0 flex-1 truncate text-xs leading-4",
@@ -525,16 +589,36 @@ function CommitRow(props: {
 
 function WorktreeRow(props: {
   worktree: MockWorktree;
-  thread: MockThread | null;
-  threadColor: string;
+  threads: ReadonlyArray<MockThread>;
+  threadColor: (id: string) => string;
+  environmentId: string;
   confirming: boolean;
+  removing: boolean;
   onAskRemove: () => void;
+  onConfirmRemove: () => void;
   onCancelRemove: () => void;
+  onStartThread: () => void;
+  onRevealHead: () => void;
+  onShowUncommitted: () => void;
 }) {
-  const { worktree, thread, threadColor, confirming, onAskRemove, onCancelRemove } = props;
-  // The primary checkout has no branch of its own to recreate, so it is never
-  // removable from this list; a managed checkout with a live run is unsafe.
-  const blockedByRunningThread = !worktree.managed || thread?.state === "running";
+  const {
+    worktree,
+    threads,
+    threadColor,
+    environmentId,
+    confirming,
+    removing,
+    onAskRemove,
+    onConfirmRemove,
+    onCancelRemove,
+    onStartThread,
+    onRevealHead,
+    onShowUncommitted,
+  } = props;
+  // The repository's own checkout has no branch of its own to recreate, so it is
+  // never removable from this list; a checkout with a live run is unsafe.
+  const blockedByRunningThread =
+    worktree.main || threads.some((thread) => thread.state === "running");
   return (
     <div className="group border-b border-border/40 px-3 py-2.5 last:border-b-0 hover:bg-accent/25">
       <div className="flex items-start gap-2">
@@ -545,8 +629,13 @@ function WorktreeRow(props: {
           <div className="flex min-w-0 items-center gap-1.5">
             <span className="truncate text-xs font-medium text-foreground">{worktree.branch}</span>
             <span className="shrink-0 rounded-sm border border-border/60 px-1 text-4xs leading-4 text-muted-foreground">
-              {worktree.managed ? "managed" : "main checkout"}
+              {worktree.main ? "main checkout" : "worktree"}
             </span>
+            {worktree.current ? (
+              <span className="shrink-0 rounded-sm border border-primary/25 bg-primary/10 px-1 text-4xs leading-4 text-primary">
+                current
+              </span>
+            ) : null}
             {worktree.dirty ? (
               <span className="inline-flex shrink-0 items-center gap-1 text-3xs text-warning-foreground">
                 <span className="size-1.5 rounded-full bg-warning" /> dirty
@@ -559,38 +648,83 @@ function WorktreeRow(props: {
           <div className="mt-0.5 truncate font-mono text-3xs text-muted-foreground/80">
             {worktree.path}
           </div>
-          {thread ? (
-            <div className="mt-1 flex items-center gap-1.5">
-              <ThreadChip thread={thread} color={threadColor} turn={null} active={false} />
+          {threads.length > 0 ? (
+            <div className="mt-1 flex flex-wrap items-center gap-1.5">
+              {threads.slice(0, 2).map((thread) => (
+                <Link
+                  key={thread.id}
+                  to="/$environmentId/$threadId"
+                  params={{ environmentId, threadId: thread.id }}
+                  className="no-underline"
+                >
+                  <ThreadChip
+                    thread={thread}
+                    color={threadColor(thread.id)}
+                    turn={null}
+                    active={false}
+                  />
+                </Link>
+              ))}
+              {threads.length > 2 ? (
+                <span className="rounded-full bg-muted/70 px-1.5 py-px text-3xs tabular-nums text-muted-foreground">
+                  +{threads.length - 2}
+                </span>
+              ) : null}
             </div>
-          ) : null}
+          ) : (
+            <div className="mt-1 flex items-center gap-2">
+              <span className="text-3xs text-muted-foreground">No thread in this checkout</span>
+              <Button size="micro" variant="secondary" onClick={onStartThread}>
+                Start thread here
+              </Button>
+            </div>
+          )}
         </div>
         {confirming ? (
           <div className="flex shrink-0 items-center gap-1">
-            <Button variant="destructive" size="xs" onClick={onAskRemove}>
-              <Trash2Icon /> Remove
+            <Button variant="destructive" size="xs" disabled={removing} onClick={onConfirmRemove}>
+              <Trash2Icon /> {removing ? "Removing…" : "Remove"}
             </Button>
             <Button variant="ghost-muted" size="xs" onClick={onCancelRemove}>
               Cancel
             </Button>
           </div>
         ) : (
-          <span
-            className={cn(
-              "shrink-0",
-              !blockedByRunningThread &&
-                "opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100",
-            )}
-          >
+          <span className="flex shrink-0 items-center gap-0.5">
+            {worktree.dirty ? (
+              <Button
+                variant="ghost-muted"
+                size="icon-xs"
+                aria-label={`Show ${worktree.branch} uncommitted changes`}
+                onClick={onShowUncommitted}
+              >
+                <FileDiffIcon />
+              </Button>
+            ) : null}
             <Button
-              variant="ghost-destructive"
+              variant="ghost-muted"
               size="icon-xs"
-              aria-label={`Remove ${worktree.branch}`}
-              disabled={blockedByRunningThread}
-              onClick={onAskRemove}
+              aria-label={`Show ${worktree.branch} in the graph`}
+              onClick={onRevealHead}
             >
-              <Trash2Icon />
+              <GitCommitHorizontalIcon />
             </Button>
+            <span
+              className={cn(
+                !blockedByRunningThread &&
+                  "opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100",
+              )}
+            >
+              <Button
+                variant="ghost-destructive"
+                size="icon-xs"
+                aria-label={`Remove ${worktree.branch}`}
+                disabled={blockedByRunningThread}
+                onClick={onAskRemove}
+              >
+                <Trash2Icon />
+              </Button>
+            </span>
           </span>
         )}
       </div>
@@ -603,8 +737,16 @@ export function GitGraphPanel(props: {
   readonly environmentId: EnvironmentId;
   readonly cwd: string | null;
   readonly onOpenCommitDiff: (range: { from: string; to: string; label: string }) => void;
+  readonly onOpenWorkingTreeDiff: () => void;
+  /** The project this repository belongs to, so root-checkout threads can match. */
+  readonly projectId: string | null;
+  /** Starts a thread bound to an existing checkout. */
+  readonly onStartThreadInWorktree: (input: { path: string; branch: string | null }) => void;
+  /** Opens the diff panel on one checkout's own uncommitted work. */
+  readonly onOpenCheckoutUncommitted: (input: { cwd: string; label: string }) => void;
 }) {
   const [graph, setGraph] = useState<VcsLogGraphResult | null>(null);
+  const [workingTree, setWorkingTree] = useState<VcsGraphWorkingTree | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
@@ -618,17 +760,20 @@ export function GitGraphPanel(props: {
   const [selectionHeadSha, setSelectionHeadSha] = useState<string | null>(null);
   const [filterThreadId, setFilterThreadId] = useState<string | null>(null);
   const [confirmPath, setConfirmPath] = useState<string | null>(null);
+  const [confirmingRemoval, setConfirmingRemoval] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const noticeTimer = useRef<number | null>(null);
   const loadGraph = useAtomCommand(vcsEnvironment.logGraph, { reportFailure: false });
   const switchRef = useAtomCommand(vcsEnvironment.switchRef, { reportFailure: false });
+  const removeWorktree = useAtomCommand(vcsEnvironment.removeWorktree, { reportFailure: false });
   const canCheckout = useEnvironmentScope(props.environmentId, AuthSourceControlWriteScope);
-  const loadGraphRef = useRef(loadGraph);
-  loadGraphRef.current = loadGraph;
+  const loadGraphEvent = useEffectEvent(loadGraph);
 
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The graph is read from the repository over RPC.
   useEffect(() => {
     const cwd = props.cwd;
     if (cwd === null) {
+      // oxlint-disable-next-line react/set-state-in-effect -- Clearing the selection resets the graph and its loading flag.
       setLoading(false);
       setGraph(null);
       return;
@@ -641,43 +786,71 @@ export function GitGraphPanel(props: {
     const load = (attempt: number) => {
       setLoadingMore(true);
       setLoadError(null);
-      void loadGraphRef
-        .current({
-          environmentId: props.environmentId,
-          input: { cwd, limit, includeRemotes: showRemotes },
-        })
-        .then((result) => {
-          if (cancelled) return;
-          if (result._tag === "Success") {
-            setGraph(result.value);
-            setLoading(false);
-            setLoadingMore(false);
-            return;
-          }
-          if (attempt < LOAD_ATTEMPTS) {
-            retryTimer = window.setTimeout(() => load(attempt + 1), 350 * attempt);
-            return;
-          }
-          setGraph(null);
-          setLoadError("Could not read this repository's history.");
+      void loadGraphEvent({
+        environmentId: props.environmentId,
+        input: { cwd, limit, includeRemotes: showRemotes },
+      }).then((result) => {
+        if (cancelled) return;
+        if (result._tag === "Success") {
+          setGraph(result.value);
+          setWorkingTree(result.value.workingTree ?? null);
           setLoading(false);
           setLoadingMore(false);
-        });
+          return;
+        }
+        if (attempt < LOAD_ATTEMPTS) {
+          retryTimer = window.setTimeout(() => load(attempt + 1), 350 * attempt);
+          return;
+        }
+        setGraph(null);
+        setLoadError("Could not read this repository's history.");
+        setLoading(false);
+        setLoadingMore(false);
+      });
     };
     load(1);
     return () => {
       cancelled = true;
       if (retryTimer !== null) window.clearTimeout(retryTimer);
     };
-  }, [props.cwd, props.environmentId, limit, reloadToken, showRemotes]);
+  }, [
+    props.cwd,
+    props.environmentId,
+    limit,
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- A reload request bumps the token without changing the query inputs.
+    reloadToken,
+    showRemotes,
+  ]);
 
-  const data = graph === null ? null : toGraphData(graph, props.repositoryLabel ?? "");
+  // Threads in this environment, so a checkout can name the thread that lives in
+  // it (and a checkout without one can offer to start it).
+  const environmentThreads = useThreadShells().filter(
+    (thread) => thread.environmentId === props.environmentId && thread.archivedAt === null,
+  );
+  const graphThreads: MockThread[] = environmentThreads.map((thread) => ({
+    id: thread.id,
+    title: thread.title,
+    branch: thread.branch ?? "",
+    turns: 0,
+    state: thread.latestRun?.status === "running" ? "running" : "idle",
+    isSubagent: false,
+  }));
+  const threadLinks: WorktreeThreadLink[] = environmentThreads.map((thread) => ({
+    id: thread.id,
+    projectId: thread.projectId,
+    worktreePath: thread.worktreePath,
+  }));
+  const data =
+    graph === null
+      ? null
+      : toGraphData(graph, props.repositoryLabel ?? "", graphThreads, threadLinks, props.projectId);
   const commits = data?.commits ?? [];
   const threads = data?.threads ?? [];
   const worktrees = data?.worktrees ?? [];
   const currentBranch = data?.currentBranch ?? "HEAD";
   const showWorktrees = worktrees.length > 0;
 
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- A notice timer is cleared on unmount.
   useEffect(
     () => () => {
       if (noticeTimer.current !== null) window.clearTimeout(noticeTimer.current);
@@ -696,6 +869,13 @@ export function GitGraphPanel(props: {
     const index = threads.findIndex((thread) => thread.id === id);
     return THREAD_COLORS[(index < 0 ? 0 : index) % THREAD_COLORS.length]!;
   };
+
+  const checkoutsByHead = new Map<string, VcsGraphWorktree[]>();
+  for (const worktree of graph?.worktrees ?? []) {
+    const list = checkoutsByHead.get(worktree.head) ?? [];
+    list.push(worktree);
+    checkoutsByHead.set(worktree.head, list);
+  }
 
   const visibleCommits = commits;
   const layout = layoutGraph(visibleCommits.map(({ sha, parents }) => ({ sha, parents })));
@@ -787,6 +967,58 @@ export function GitGraphPanel(props: {
         description: failure instanceof Error ? failure.message : "An error occurred.",
       }),
     );
+  };
+
+  const removingWorktree =
+    confirmPath === null
+      ? null
+      : (data?.worktrees.find((entry) => entry.path === confirmPath) ?? null);
+
+  // Removing a checkout keeps its branch and commits; a thread that still uses
+  // it recreates it on its next turn. The repository's own checkout has no branch
+  // to recreate, so the row never offers this for it.
+  const confirmRemoveWorktree = async () => {
+    const cwd = props.cwd;
+    const target = removingWorktree;
+    if (cwd === null || target === null || target.main) return;
+    if (!canCheckout) {
+      showNotice("Removing a checkout needs source-control write access");
+      return;
+    }
+    setConfirmingRemoval(true);
+    const result = await removeWorktree({
+      environmentId: props.environmentId,
+      input: { cwd, path: target.path },
+    });
+    setConfirmingRemoval(false);
+    if (isAtomCommandInterrupted(result)) return;
+    if (result._tag !== "Success") {
+      const failure = squashAtomCommandFailure(result);
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: `Could not remove ${target.branch}.`,
+          description: failure instanceof Error ? failure.message : "An error occurred.",
+        }),
+      );
+      return;
+    }
+    setConfirmPath(null);
+    showNotice(`Removed ${target.branch}`);
+    setReloadToken((token) => token + 1);
+  };
+
+  // Jumps to the commit a checkout has checked out, which is the fastest way to
+  // answer "what is this worktree on?".
+  const revealCheckoutHead = (worktree: MockWorktree) => {
+    setView("graph");
+    setSelectedSha(worktree.head);
+    setSelectionHeadSha(worktree.head);
+    window.setTimeout(() => {
+      document
+        .querySelector<HTMLElement>(`[data-sha="${worktree.head}"]`)
+        ?.scrollIntoView({ block: "center" });
+    }, 0);
   };
 
   const openCommitMenu = async (commit: MockCommit, position: { x: number; y: number }) => {
@@ -1065,6 +1297,9 @@ export function GitGraphPanel(props: {
                       selectCommit(commit.sha, event.shiftKey || event.metaKey || event.ctrlKey)
                     }
                     onOpenDiff={() => openSelectedDiff(commit)}
+                    uncommitted={workingTree}
+                    checkouts={checkoutsByHead.get(commit.sha) ?? EMPTY_CHECKOUTS}
+                    onOpenWorkingTreeDiff={props.onOpenWorkingTreeDiff}
                     repositoryPath={props.cwd}
                     onFilterThread={(id) => applyFilter(filterThreadId === id ? null : id)}
                     onOpenMenu={(commit, position) => {
@@ -1103,8 +1338,8 @@ export function GitGraphPanel(props: {
         <div className="min-h-0 flex-1 overflow-y-auto">
           <div className="flex h-8 items-center justify-between border-b border-border/40 px-3 text-3xs text-muted-foreground">
             <span>
-              {worktrees.length} checkouts ·{" "}
-              {worktrees.filter((worktree) => worktree.managed).length} managed
+              {worktrees.length} checkouts · {worktrees.filter((worktree) => !worktree.main).length}{" "}
+              worktrees
             </span>
             <span className="inline-flex items-center gap-1">
               <TriangleAlertIcon className="size-3 text-warning-foreground" />
@@ -1112,16 +1347,36 @@ export function GitGraphPanel(props: {
             </span>
           </div>
           {worktrees.map((worktree) => {
-            const thread = worktree.threadId ? (threadsById.get(worktree.threadId) ?? null) : null;
+            const worktreeThreads = worktree.threadIds
+              .map((id) => threadsById.get(id))
+              .filter((thread): thread is MockThread => thread !== undefined);
             return (
               <WorktreeRow
                 key={worktree.path}
                 worktree={worktree}
-                thread={thread}
-                threadColor={thread ? threadColor(thread.id) : THREAD_COLORS[0]}
+                threads={worktreeThreads}
+                threadColor={threadColor}
+                environmentId={props.environmentId}
                 confirming={confirmPath === worktree.path}
+                removing={confirmingRemoval}
                 onAskRemove={() => setConfirmPath(worktree.path)}
+                onConfirmRemove={() => {
+                  void confirmRemoveWorktree();
+                }}
                 onCancelRemove={() => setConfirmPath(null)}
+                onStartThread={() =>
+                  props.onStartThreadInWorktree({
+                    path: worktree.path,
+                    branch: worktree.branch === "detached" ? null : worktree.branch,
+                  })
+                }
+                onRevealHead={() => revealCheckoutHead(worktree)}
+                onShowUncommitted={() =>
+                  props.onOpenCheckoutUncommitted({
+                    cwd: worktree.path,
+                    label: worktree.branch,
+                  })
+                }
               />
             );
           })}

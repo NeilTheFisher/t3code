@@ -161,6 +161,11 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     onDiffPanelOpen?.();
   };
   const addDiffSurfaceStable = useStableCallback(addDiffSurface);
+  const addGitGraphSurface = () => {
+    if (!activeThreadRef || !activeProject || !isGitRepo) return;
+    useRightPanelStore.getState().open(activeThreadRef, "git-graph");
+  };
+  const addGitGraphSurfaceStable = useStableCallback(addGitGraphSurface);
   const openChangesFromThreadPanel = () => {
     addDiffSurface();
   };
@@ -342,6 +347,29 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     useRightPanelStore.getState().open(activeThreadRef, "diff");
     onDiffPanelOpen?.();
   });
+  const onOpenTurnDiffStable = useStableCallback(onOpenTurnDiff);
+  const onOpenCommitRangeDiff = (range: { from: string; to: string; label: string }) => {
+    if (!activeThreadRef) return;
+    useDiffPanelStore.getState().selectCommitRange(activeThreadRef, range);
+    useRightPanelStore.getState().open(activeThreadRef, "diff");
+    onDiffPanelOpen?.();
+  };
+  const onOpenCommitRangeDiffStable = useStableCallback(onOpenCommitRangeDiff);
+  const onOpenWorkingTreeDiff = () => {
+    if (!activeThreadRef) return;
+    useDiffPanelStore.getState().selectGitScope(activeThreadRef, "unstaged");
+    useRightPanelStore.getState().open(activeThreadRef, "diff");
+    onDiffPanelOpen?.();
+  };
+  const onOpenWorkingTreeDiffStable = useStableCallback(onOpenWorkingTreeDiff);
+  // One checkout's uncommitted work, which may be a worktree this thread is not in.
+  const onOpenCheckoutUncommitted = (input: { cwd: string; label: string }) => {
+    if (!activeThreadRef) return;
+    useDiffPanelStore.getState().selectCheckoutUncommitted(activeThreadRef, input);
+    useRightPanelStore.getState().open(activeThreadRef, "diff");
+    onDiffPanelOpen?.();
+  };
+  const onOpenCheckoutUncommittedStable = useStableCallback(onOpenCheckoutUncommitted);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to the preview action bus to toggle the preview panel
   useEffect(
     () =>
@@ -368,6 +396,7 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     addDeviceSurfaceStable,
     addDiffSurfaceStable,
     addFilesSurfaceStable,
+    addGitGraphSurfaceStable,
     addPullRequestSurfaceStable,
     addPullRequestsSurfaceStable,
     closePreviewPanelStable,
@@ -378,6 +407,10 @@ export function useRightPanelActions(input: RightPanelActionsInput) {
     keepFileSurfaceStable,
     moveRightPanelSurfacesStable,
     onOpenToolDiffStable,
+    onOpenCommitRangeDiffStable,
+    onOpenTurnDiffStable,
+    onOpenWorkingTreeDiffStable,
+    onOpenCheckoutUncommittedStable,
     onToggleDiffStable,
     openChangesFromThreadPanelStable,
     openFileSurfaceStable,

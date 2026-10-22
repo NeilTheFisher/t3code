@@ -19,12 +19,55 @@ const filePathCollator = new Intl.Collator(undefined, {
 });
 const INITIAL_FILE_COUNT = 4;
 
+/**
+ * The single-file patch request for one row. A commit range and a submodule
+ * range both compare two revisions, and neither can be resolved from the
+ * working tree, so each has to name its own scope or the server reads HEAD.
+ */
+export function reviewFilePatchRequest(input: {
+  readonly cwd: string;
+  readonly baseRef: string | null;
+  readonly submodulePath: string | undefined;
+  readonly ignoreWhitespace: boolean;
+  readonly source: ReviewDiffPreviewSource;
+  readonly file: { readonly path: string; readonly previousPath: string | null };
+}): ReviewDiffPreviewInput & { file: NonNullable<ReviewDiffPreviewInput["file"]> } {
+  const { source, file } = input;
+  const range =
+    source.baseRef !== null && source.headRef !== null
+      ? { from: source.baseRef, to: source.headRef }
+      : null;
+  return {
+    cwd: input.cwd,
+    ...(input.baseRef ? { baseRef: input.baseRef } : {}),
+    ...(source.mergeBase ? { mergeBase: source.mergeBase } : {}),
+    ...(source.kind === "commit" ? { commitSha: source.id } : {}),
+    ...(source.kind === "commit-range" && range ? { commitRange: range } : {}),
+    ...(source.kind === "submodule-range" && input.submodulePath && source.baseRef !== null
+      ? {
+          submodule: {
+            path: input.submodulePath,
+            from: source.baseRef,
+            ...(source.headRef !== null ? { to: source.headRef } : {}),
+          },
+        }
+      : {}),
+    ignoreWhitespace: input.ignoreWhitespace,
+    file: {
+      path: file.path,
+      previousPath: file.previousPath,
+      sourceKind: source.kind,
+    },
+  };
+}
+
 export function useReviewFilePatches({
   enabled = true,
   environmentId,
   cwd,
   source,
   baseRef,
+  submodulePath,
   ignoreWhitespace,
   theme,
   previewInput,
@@ -35,6 +78,8 @@ export function useReviewFilePatches({
   cwd: string | undefined;
   source: ReviewDiffPreviewSource | null;
   baseRef: string | null;
+  /** Set when `source` is a submodule range; its two ends ride on the source. */
+  submodulePath?: string | undefined;
   ignoreWhitespace: boolean;
   theme: "light" | "dark";
   /** The preview the file list came from; a newer revision of it refreshes loaded patches. */
@@ -49,6 +94,7 @@ export function useReviewFilePatches({
     source?.baseRef,
     source?.headRef,
     baseRef,
+    submodulePath,
     ignoreWhitespace,
   ]);
   const files = sortedReviewFiles(source);
@@ -65,6 +111,7 @@ export function useReviewFilePatches({
         cwd,
         source,
         baseRef,
+        submodulePath,
         ignoreWhitespace,
         previewInput,
         scope,
@@ -190,6 +237,7 @@ function reviewFileQueries({
   cwd,
   source,
   baseRef,
+  submodulePath,
   ignoreWhitespace,
   previewInput,
   scope,
@@ -199,6 +247,7 @@ function reviewFileQueries({
   cwd: string | undefined;
   source: ReviewDiffPreviewSource | null;
   baseRef: string | null;
+  submodulePath: string | undefined;
   ignoreWhitespace: boolean;
   previewInput: ReviewDiffPreviewInput | undefined;
   scope: string;
@@ -220,26 +269,14 @@ function reviewFileQueries({
               input: {
                 cacheKey: scope,
                 ...(previewInput ? { preview: previewInput } : {}),
-                request: {
+                request: reviewFilePatchRequest({
                   cwd,
-                  ...(baseRef ? { baseRef } : {}),
-                  ...(source.kind === "commit" ? { commitSha: source.id } : {}),
-                  ...(source.mergeBase ? { mergeBase: source.mergeBase } : {}),
-                  // A commit range has no merge base to resolve, so the file patch
-                  // must carry the range itself; its two ends are on the source.
-                  ...(source.kind === "commit-range" &&
-                  source.baseRef !== null &&
-                  source.headRef !== null
-                    ? { commitRange: { from: source.baseRef, to: source.headRef } }
-                    : {}),
+                  baseRef,
+                  submodulePath,
                   ignoreWhitespace,
-                  file: {
-                    path: file.path,
-                    previousPath: file.previousPath,
-                    ...(file.changeType ? { changeType: file.changeType } : {}),
-                    sourceKind: source.kind,
-                  },
-                },
+                  source,
+                  file,
+                }),
               },
             };
             return { index, target, query: reviewEnvironment.diffFilePatch(target) };
