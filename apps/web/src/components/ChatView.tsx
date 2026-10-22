@@ -218,10 +218,8 @@ import { formatAssistantCitationForComposer } from "../composer-logic";
 import {
   deriveTimelineEntriesFromVisibleTurnItems,
   derivePhase,
-  deriveTimelineEntriesFromVisibleTurnItemsWithState,
   mergeModelChangeNotices,
   deriveModelChangeNotices,
-  selectHandoffImageResources,
   deriveActiveWorkStartedAt,
   deriveCanInterruptRunningThread,
   findLatestTaskList,
@@ -1442,6 +1440,28 @@ export default function ChatView(props: ChatViewProps) {
     );
   };
   const handleNewThreadInActiveProjectStable = useStableCallback(handleNewThreadInActiveProject);
+  // Starting a thread in an existing checkout is what links a worktree to a
+  // thread: the thread records that path, so the graph can name it there.
+  const startThreadInWorktree = (input: { path: string; branch: string | null }) => {
+    if (!activeProjectRef) return;
+    void (async () => {
+      const created = await handleNewThread(activeProjectRef, {
+        branch: input.branch,
+        worktreePath: input.path,
+        envMode: "worktree",
+        startFromOrigin: false,
+        replace: true,
+      });
+      if (created === null) {
+        toastManager.add({
+          type: "error",
+          title: "Could not start a thread in that checkout",
+          description: "The checkout could not be opened for a new thread.",
+        });
+      }
+    })();
+  };
+  const startThreadInWorktreeStable = useStableCallback(startThreadInWorktree);
   const projectGroupingSettings = selectProjectGroupingSettings(settings);
   const activeDraftLogicalProjectKey =
     !isServerThread && activeProject
@@ -1849,7 +1869,7 @@ export default function ChatView(props: ChatViewProps) {
   });
   // Some providers (OpenCode 1.x) report live usage without a window size, so
   // fill maxTokens from the active model's provider metadata to draw the ring.
-  const activeModelContextWindowTokens = useMemo(() => {
+  const activeModelContextWindowTokens = (() => {
     if (selectedProviderEntry == null) return null;
     const slug = resolveSelectableModel(
       selectedProviderEntry.driverKind,
@@ -1860,26 +1880,19 @@ export default function ChatView(props: ChatViewProps) {
     return (
       selectedProviderEntry.models.find((model) => model.slug === slug)?.contextWindowTokens ?? null
     );
-  }, [activeThread?.modelSelection.model, reportedModelSelection, selectedProviderEntry]);
+  })();
+  const activeContextWindowLiveUsage =
+    activeThreadLiveTokenUsage !== null &&
+    activeThreadLiveTokenUsage.maxTokens == null &&
+    activeModelContextWindowTokens !== null
+      ? { ...activeThreadLiveTokenUsage, maxTokens: activeModelContextWindowTokens }
+      : activeThreadLiveTokenUsage;
   // Of the rows, the snapshot reads only the latest completed compaction.
-  const activeContextWindow = useMemo(() => {
-    const liveUsage =
-      activeThreadLiveTokenUsage !== null &&
-      activeThreadLiveTokenUsage.maxTokens == null &&
-      activeModelContextWindowTokens !== null
-        ? { ...activeThreadLiveTokenUsage, maxTokens: activeModelContextWindowTokens }
-        : activeThreadLiveTokenUsage;
-    return deriveLatestContextWindowSnapshot(
-      serverCompactionRows,
-      liveUsage,
-      activeProviderThread,
-    );
-  }, [
-    activeThreadLiveTokenUsage,
-    activeModelContextWindowTokens,
+  const activeContextWindow = deriveLatestContextWindowSnapshot(
     serverCompactionRows,
+    activeContextWindowLiveUsage,
     activeProviderThread,
-  ]);
+  );
   const shellBackgroundTasks = shellPendingBackgroundTasks(serverThreadShell);
   const projectedBackgroundTasks = useThreadStructureValue(
     shellBackgroundTasks === null ? routeThreadDetailRef : null,
@@ -2002,30 +2015,29 @@ export default function ChatView(props: ChatViewProps) {
         message,
       }) as const,
   );
-  const modelChangeNotices = useMemo(
-    () =>
-      serverProjection === null
-        ? []
-        : deriveModelChangeNotices(serverProjection.runs, (instanceId, model) => {
-            const provider = providerStatuses.find((status) => status.instanceId === instanceId);
-            const matched = provider?.models.find((candidate) => candidate.slug === model);
-            return matched ? getTriggerDisplayModelName(matched) : null;
-          }),
-    [serverProjection, providerStatuses],
-  );
-  const serverTimelineEntriesWithNotices = useMemo(
-    () => mergeModelChangeNotices(serverTimelineEntries, modelChangeNotices),
-    [serverTimelineEntries, modelChangeNotices],
+
+  // Notices are derived here rather than memoized: an explicit `useMemo` in this component
+  // re-enters the React Compiler's own cache and loops.
+  const modelChangeNotices =
+    serverProjection === null
+      ? []
+      : deriveModelChangeNotices(serverProjection.runs, (instanceId, model) => {
+          const provider = providerStatuses.find((status) => status.instanceId === instanceId);
+          const matched = provider?.models.find((candidate) => candidate.slug === model);
+          return matched ? getTriggerDisplayModelName(matched, provider?.driver) : null;
+        });
+  const serverTimelineEntriesWithNotices = mergeModelChangeNotices(
+    serverTimelineEntries,
+    modelChangeNotices,
   );
   const timelineEntries = isServerThread ? serverTimelineEntriesWithNotices : draftTimelineEntries;
-  const timelineMessages = useMemo(
-    () => timelineEntries.flatMap((entry) => (entry.kind === "message" ? [entry.message] : [])),
-    [timelineEntries],
+  const timelineMessages = timelineEntries.flatMap((entry) =>
+    entry.kind === "message" ? [entry.message] : [],
   );
   const readPromptHistory = createPromptHistoryReader({
     threadRef: isServerThread ? routeThreadDetailRef : null,
     entries: timelineEntries,
-    renderedRows: serverVisibleTurnItems,
+    renderedRows: serverConversationRows,
   });
   const displayedTimelineKey = activeThreadKey ?? routeThreadKey;
   const displayedThreadRef = parseScopedThreadKey(displayedTimelineKey);
@@ -2952,6 +2964,7 @@ export default function ChatView(props: ChatViewProps) {
     addDeviceSurfaceStable,
     addDiffSurfaceStable,
     addFilesSurfaceStable,
+    addGitGraphSurfaceStable,
     addPullRequestSurfaceStable,
     addPullRequestsSurfaceStable,
     addSubagentsSurfaceStable,
@@ -2963,6 +2976,10 @@ export default function ChatView(props: ChatViewProps) {
     keepFileSurfaceStable,
     moveRightPanelSurfacesStable,
     onOpenToolDiffStable,
+    onOpenCommitRangeDiffStable,
+    onOpenTurnDiffStable,
+    onOpenWorkingTreeDiffStable,
+    onOpenCheckoutUncommittedStable,
     openChangesFromThreadPanelStable,
     openFileSurfaceStable,
     toggleRightPanelMaximizedStable,
@@ -4142,6 +4159,11 @@ export default function ChatView(props: ChatViewProps) {
       sideChatParentPanel={sideChatParentPanel}
       onBackToSubagents={subagentsSurfaceAvailable ? addSubagentsSurfaceStable : undefined}
       onOpenInMainView={openSurfaceInMainView}
+      onOpenCommitRangeDiff={onOpenCommitRangeDiffStable}
+      onOpenWorkingTreeDiff={onOpenWorkingTreeDiffStable}
+      onOpenCheckoutUncommitted={onOpenCheckoutUncommittedStable}
+      projectId={activeProject?.id ?? null}
+      onStartThreadInWorktree={startThreadInWorktreeStable}
       terminal={{
         launchContext: activeTerminalLaunchContext ?? null,
         keybindings,
@@ -4442,7 +4464,6 @@ export default function ChatView(props: ChatViewProps) {
                     displayedThreadRef?.environmentId ?? activeThread.environmentId
                   }
                   routeThreadKey={displayedTimelineKey}
-                  threadTitle={activeThread.title}
                   displayThreadKey={displayedTimelineKey}
                   announceTurnStatus={!isProviderSubagent}
                   onOpenToolDiff={parentPanel?.openToolDiff ?? onOpenToolDiffStable}
@@ -5040,6 +5061,7 @@ export default function ChatView(props: ChatViewProps) {
           onDuplicateBrowser={duplicateBrowserSurfaceStable}
           onAddTerminal={addTerminalSurfaceStable}
           onAddDiff={addDiffSurfaceStable}
+          onAddGitGraph={addGitGraphSurfaceStable}
           onAddFiles={addFilesSurfaceStable}
           onAddPullRequest={addPullRequestSurfaceStable}
           onAddPullRequests={addPullRequestsSurfaceStable}
@@ -5048,7 +5070,8 @@ export default function ChatView(props: ChatViewProps) {
           onAddSideChat={sideChatsOffered ? openSideChatStable : undefined}
           browserAvailable={canOperatePreview && browserAvailable}
           terminalAvailable={activeProject !== null && canOperateTerminal}
-          diffAvailable={diffAvailable}
+          diffAvailable={isServerThread && diffAvailable}
+          gitGraphAvailable={activeProject !== null && isGitRepo}
           filesAvailable={activeProject !== null}
           pullRequestAvailable={pullRequestSurfaceAvailable}
           pullRequestsAvailable={linkedItemsSurfaceAvailable}

@@ -12,18 +12,22 @@ import type { EnvironmentThreadStructure } from "@t3tools/client-runtime/state/s
 import type { RunId } from "@t3tools/contracts/baseSchemas";
 import { CHECKPOINT_DIFF_TRUNCATED_MARKER } from "@t3tools/contracts/checkpointDiff";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import type { ReviewBranchCommitsResult } from "@t3tools/contracts/review";
+import type {
+  ReviewBranchCommitsResult,
+  ReviewDiffPreviewSourceKind,
+} from "@t3tools/contracts/review";
 import {
   ArrowRightIcon,
   CheckIcon,
   ChevronDownIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
   Columns2Icon,
   FlaskConicalOffIcon,
   FolderTreeIcon,
   PilcrowIcon,
   Rows3Icon,
   TextWrapIcon,
-  ChevronRightIcon,
   ChevronsDownUpIcon,
   ChevronsUpDownIcon,
 } from "lucide-react";
@@ -41,6 +45,7 @@ import {
   resolveDiffPathForWorkspace,
 } from "../diffFileActions";
 import { toolCallDiff } from "../lib/toolCallDiff";
+import { submodulePointerChanges } from "~/lib/submodulePointerChanges";
 import { useCheckpointDiff, useTurnItemDetail } from "~/state/queries";
 import {
   branchChangesStatusRevision,
@@ -51,6 +56,7 @@ import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import {
   type DiffPanelSelection,
+  isGitDiffSelection,
   resolveToolCallDiffTarget,
   selectThreadBranchBaseRef,
   selectThreadGitRepositoryPath,
@@ -462,6 +468,9 @@ export default function DiffPanel({
   const rememberedBaseRef = useDiffPanelStore((state) =>
     selectThreadBranchBaseRef(state, panelThreadRef),
   );
+  const diffHistory = useDiffPanelStore((state) =>
+    threadRef ? (state.historyByThreadKey[scopedThreadKey(threadRef)] ?? null) : null,
+  );
   const diffSelection: DiffPanelSelection =
     latestTurn !== undefined &&
     (storedDiffSelection.kind === "latest-turn" ||
@@ -476,10 +485,7 @@ export default function DiffPanel({
   // Turn and git diffs name files from the repository root; a tool call's diff names them as
   // its provider recorded them, absolute or relative to the workspace.
   const diffPathRepositoryRoot = toolCallSelection ? undefined : activeRepositoryRoot;
-  const isGitSelection =
-    diffSelection.kind === "branch" ||
-    diffSelection.kind === "unstaged" ||
-    diffSelection.kind === "commit";
+  const isGitSelection = isGitDiffSelection(diffSelection);
   const toolCallItems = useQuietThreadVisibleTurnItems(toolCallSelection ? threadRef : null);
   const toolCallTarget =
     toolCallSelection && threadRef
@@ -550,6 +556,10 @@ export default function DiffPanel({
     diffSelection.kind === "branch" || diffSelection.kind === "commit"
       ? diffSelection.baseRef
       : null;
+  const selectedCommitRange = diffSelection.kind === "commit-range" ? diffSelection : null;
+  const selectedSubmodule = diffSelection.kind === "submodule" ? diffSelection : null;
+  // One checkout's own uncommitted work, which may not be the thread's checkout.
+  const selectedCheckout = diffSelection.kind === "checkout-uncommitted" ? diffSelection : null;
   const selectedFilePath = diffSelection.kind === "turn" ? (diffSelection.filePath ?? null) : null;
   const selectedFileRevealRequestId =
     diffSelection.kind === "turn" ? diffSelection.revealRequestId : 0;
@@ -561,11 +571,17 @@ export default function DiffPanel({
   const selectedCheckpointTurnCount = selectedTurn?.checkpointTurnCount;
   const reviewSectionId = toolCallSelection
     ? `tool-call:${toolCallSelection.threadId}:${toolCallSelection.itemId}`
-    : selectedTurn
-      ? `turn:${selectedTurn.runId}`
-      : selectedCommitSha !== null
-        ? `commit:${selectedCommitSha}`
-        : selectedGitScope;
+    : selectedCheckout
+      ? `checkout:${selectedCheckout.cwd}`
+      : selectedSubmodule
+        ? `submodule:${selectedSubmodule.path}:${selectedSubmodule.from}..${selectedSubmodule.to ?? "worktree"}`
+        : selectedCommitRange
+          ? `commit:${selectedCommitRange.from}..${selectedCommitRange.to}`
+          : selectedTurn
+            ? `turn:${selectedTurn.runId}`
+            : selectedCommitSha !== null
+              ? `commit:${selectedCommitSha}`
+              : selectedGitScope;
   const collapseScopeKey = panelThreadRef
     ? `${panelThreadRef.environmentId}:${panelThreadRef.threadId}:${reviewSectionId}`
     : null;
@@ -616,21 +632,41 @@ export default function DiffPanel({
           selectedBaseRef,
           selectedCommitSha,
           selectedGitScope,
+          selectedCheckout?.cwd ?? null,
+          selectedCommitRange?.from ?? null,
+          selectedCommitRange?.to ?? null,
+          selectedSubmodule?.path ?? null,
+          selectedSubmodule?.from ?? null,
+          selectedSubmodule?.to ?? null,
           diffIgnoreWhitespace,
         ])
       : null;
   const branchDiffPreviewInput =
     visible && canReadFiles && isGitSelection && activeThread && gitCwd
       ? {
-          cwd: gitCwd,
+          cwd: selectedCheckout?.cwd ?? gitCwd,
           ...(selectedBaseRef ? { baseRef: selectedBaseRef } : {}),
           ...(selectedCommitSha !== null ? { commitSha: selectedCommitSha } : {}),
+          ...(selectedCommitRange
+            ? { commitRange: { from: selectedCommitRange.from, to: selectedCommitRange.to } }
+            : {}),
+          ...(selectedSubmodule
+            ? {
+                submodule: {
+                  path: selectedSubmodule.path,
+                  from: selectedSubmodule.from,
+                  // No `to` compares against the submodule's working tree, which is
+                  // how uncommitted work inside it becomes visible.
+                  ...(selectedSubmodule.to !== null ? { to: selectedSubmodule.to } : {}),
+                },
+              }
+            : {}),
           ignoreWhitespace: diffIgnoreWhitespace,
           metadataOnly: true,
-          ...(selectedCommitSha === null
+          ...(selectedCommitSha === null && !selectedSubmodule && !selectedCommitRange
             ? {
                 sourceKind:
-                  selectedGitScope === "unstaged"
+                  selectedCheckout !== null || selectedGitScope === "unstaged"
                     ? ("working-tree" as const)
                     : ("branch-range" as const),
               }
@@ -643,7 +679,7 @@ export default function DiffPanel({
     branchDiffPreviewInput && selectedCommitSha === null && activeThread && gitCwd
       ? vcsEnvironment.status({
           environmentId: activeThread.environmentId,
-          input: { cwd: gitCwd },
+          input: { cwd: selectedCheckout?.cwd ?? gitCwd },
         })
       : null,
   );
@@ -695,19 +731,43 @@ export default function DiffPanel({
     ? `${panelThreadRef.environmentId}:${panelThreadRef.threadId}`
     : null;
 
-  const selectedGitSource = preview?.sources.find(
-    (source) =>
-      source.kind ===
-      (selectedGitScope === "unstaged"
-        ? "working-tree"
+  const selectedGitSourceKind: ReviewDiffPreviewSourceKind = selectedCheckout
+    ? "working-tree"
+    : selectedSubmodule
+      ? "submodule-range"
+      : selectedCommitRange
+        ? "commit-range"
         : selectedGitScope === "commit"
           ? "commit"
-          : "branch-range"),
+          : selectedGitScope === "unstaged"
+            ? "working-tree"
+            : "branch-range";
+  const selectedGitSource = preview?.sources.find(
+    (source) => source.kind === selectedGitSourceKind,
   );
   const comparisonHeadRef =
     selectedGitSource?.headRef ??
     (gitRepository === null ? gitStatusData?.refName : null) ??
     "HEAD";
+  // A gitlink change records two revisions the parent repository cannot show;
+  // the row offers the submodule's own diff instead.
+  const submodulePointers = new Map(
+    submodulePointerChanges(selectedGitSource?.diff ?? "").map((pointer) => [
+      pointer.path,
+      pointer,
+    ]),
+  );
+  const selectSubmodulePointer = (pointer: {
+    readonly path: string;
+    readonly from: string;
+    readonly to: string;
+  }) => {
+    if (!threadRef) return;
+    useDiffPanelStore.getState().selectSubmodule(threadRef, {
+      ...pointer,
+      label: `${pointer.path} ${pointer.from.slice(0, 8)}..${pointer.to.slice(0, 8)}`,
+    });
+  };
   const comparisonBaseRef =
     selectedGitSource?.baseRef ??
     selectedBaseRef ??
@@ -725,18 +785,30 @@ export default function DiffPanel({
   const selectedTurnLabel = gt`Turn ${{ count: selectedCheckpointTurnCount ?? "?" }}`;
   const selectedScopeLabel = toolCallSelection
     ? gt`Tool call`
-    : selectedRunId === null
-      ? selectedCommitSha !== null
-        ? (selectedCommitSubject ?? gt({ context: "a git commit" })`Commit`)
-        : selectedGitScopeLabel
-      : selectedTurn?.runId === latestTurn?.runId
-        ? gt`Latest turn`
-        : selectedTurnLabel;
+    : selectedCheckout
+      ? gt`${{ label: selectedCheckout.label }} uncommitted`
+      : selectedSubmodule
+        ? selectedSubmodule.label
+        : selectedCommitRange
+          ? selectedCommitRange.label
+          : selectedRunId === null
+            ? selectedCommitSha !== null
+              ? (selectedCommitSubject ?? gt({ context: "a git commit" })`Commit`)
+              : selectedGitScopeLabel
+            : selectedTurn?.runId === latestTurn?.runId
+              ? gt`Latest turn`
+              : selectedTurnLabel;
   const reviewSectionTitle = toolCallSelection
     ? gt`Tool call`
-    : selectedTurn
-      ? selectedTurnLabel
-      : selectedGitScopeLabel;
+    : selectedCheckout
+      ? gt`${{ label: selectedCheckout.label }} uncommitted`
+      : selectedSubmodule
+        ? selectedSubmodule.label
+        : selectedCommitRange
+          ? selectedCommitRange.label
+          : selectedTurn
+            ? selectedTurnLabel
+            : selectedGitScopeLabel;
   const headerCommitSha = selectedRunId === null ? selectedCommitSha : null;
   // The project's remote is the thread folder's; another repository's commits are not on it.
   const commitLinkIdentity =
@@ -881,6 +953,7 @@ export default function DiffPanel({
           sourceKind: selectedGitSource.kind,
           baseRef: selectedGitSource.baseRef,
           headRef: selectedGitSource.headRef,
+          ...(selectedSubmodule ? { submodulePath: selectedSubmodule.path } : {}),
           cacheKey: selectedGitSource.diffHash,
         })
       : undefined;
@@ -956,6 +1029,7 @@ export default function DiffPanel({
     source: lazySource,
     baseRef:
       selectedCommitSha !== null ? selectedBaseRef : (lazySource?.baseRef ?? selectedBaseRef),
+    ...(selectedSubmodule ? { submodulePath: selectedSubmodule.path } : {}),
     ignoreWhitespace: diffIgnoreWhitespace,
     theme: resolvedTheme,
     previewInput: branchDiffPreviewInput,
@@ -1171,6 +1245,9 @@ export default function DiffPanel({
     if (
       !isGitSelection ||
       selectedCommitSha !== null ||
+      selectedCheckout !== null ||
+      selectedSubmodule !== null ||
+      selectedCommitRange !== null ||
       !activeCwd ||
       !isWorkspaceImagePreviewPath(filePath)
     ) {
@@ -1305,11 +1382,19 @@ export default function DiffPanel({
   const selectedCommitValue = selectedCommitSha !== null ? `commit:${selectedCommitSha}` : "";
   const selectedScopeValue = toolCallSelection
     ? ""
-    : selectedRunId === null
-      ? selectedCommitValue || selectedGitScope
-      : selectedTurn?.runId === latestTurn?.runId
-        ? "latest"
-        : selectedTurnValue;
+    : selectedCheckout
+      ? "checkout-uncommitted"
+      : selectedSubmodule
+        ? selectedSubmodule.to === null
+          ? "submodule-working-tree"
+          : "submodule-range"
+        : selectedCommitRange
+          ? "commit-range"
+          : selectedRunId === null
+            ? selectedCommitValue || selectedGitScope
+            : selectedTurn?.runId === latestTurn?.runId
+              ? "latest"
+              : selectedTurnValue;
   const selectRepository = (key: string) => {
     if (!threadRef || !selectedTurn) return;
     useDiffPanelStore
@@ -1317,6 +1402,17 @@ export default function DiffPanel({
       .selectTurnRepository(threadRef, selectedTurn.runId, key === ALL_REPOSITORIES ? null : key);
   };
   const selectScopeValue = (value: string) => {
+    if (value === "submodule-working-tree") {
+      if (selectedSubmodule && threadRef) {
+        useDiffPanelStore.getState().selectSubmodule(threadRef, {
+          path: selectedSubmodule.path,
+          from: selectedSubmodule.from,
+          to: null,
+          label: `${selectedSubmodule.path} uncommitted`,
+        });
+      }
+      return;
+    }
     if (value === "unstaged" || value === "branch") {
       selectGitScope(value);
       useDiffPanelStore.getState().setDefaultScope(value);
@@ -1392,6 +1488,26 @@ export default function DiffPanel({
           ) : null}
           <DropdownMenuContent align="start">
             <DropdownMenuRadioGroup value={selectedScopeValue} onValueChange={selectScopeValue}>
+              {selectedCheckout ? (
+                <DropdownMenuRadioItem value="checkout-uncommitted" closeOnClick>
+                  <span>{`${selectedCheckout.label} uncommitted`}</span>
+                </DropdownMenuRadioItem>
+              ) : null}
+              {selectedCommitRange ? (
+                <DropdownMenuRadioItem value="commit-range" closeOnClick>
+                  <span>{selectedCommitRange.label}</span>
+                </DropdownMenuRadioItem>
+              ) : null}
+              {selectedSubmodule && selectedSubmodule.to !== null ? (
+                <DropdownMenuRadioItem value="submodule-range" closeOnClick>
+                  <span>{`${selectedSubmodule.path} ${selectedSubmodule.from.slice(0, 8)}..${selectedSubmodule.to.slice(0, 8)}`}</span>
+                </DropdownMenuRadioItem>
+              ) : null}
+              {selectedSubmodule ? (
+                <DropdownMenuRadioItem value="submodule-working-tree" closeOnClick>
+                  <span>{`${selectedSubmodule.path} uncommitted`}</span>
+                </DropdownMenuRadioItem>
+              ) : null}
               {turnDiffsOnly ? null : (
                 <>
                   <DropdownMenuRadioItem value="branch" closeOnClick>
@@ -1956,7 +2072,39 @@ export default function DiffPanel({
   );
 
   return (
-    <DiffPanelShell mode={mode} header={headerRow}>
+    <DiffPanelShell
+      mode={mode}
+      nav={
+        <div className="flex min-w-0 flex-1 items-center gap-0.5">
+          <Button
+            size="icon-tiny"
+            variant="ghost"
+            aria-label="Back to the previous diff"
+            disabled={!diffHistory || diffHistory.index <= 0}
+            onClick={() => {
+              if (threadRef) useDiffPanelStore.getState().goBack(threadRef);
+            }}
+          >
+            <ChevronLeftIcon />
+          </Button>
+          <Button
+            size="icon-tiny"
+            variant="ghost"
+            aria-label="Forward to the next diff"
+            disabled={!diffHistory || diffHistory.index >= diffHistory.entries.length - 1}
+            onClick={() => {
+              if (threadRef) useDiffPanelStore.getState().goForward(threadRef);
+            }}
+          >
+            <ChevronRightIcon />
+          </Button>
+          <span className="min-w-0 truncate pl-1 text-2xs text-muted-foreground">
+            {selectedScopeLabel}
+          </span>
+        </div>
+      }
+      header={headerRow}
+    >
       {!activeThread ? (
         <div className="flex flex-1 items-center justify-center px-5 text-center text-xs text-muted-foreground/70">
           <T>Select a thread to inspect turn diffs.</T>
@@ -2105,15 +2253,34 @@ export default function DiffPanel({
                     renderHeaderFilenameSuffix={(fileDiff) => {
                       const path = resolveFileDiffPath(fileDiff);
                       const state = fileStates.get(path);
+                      const pointer = submodulePointers.get(path);
                       return (
-                        <DiffFileHeaderSuffix
-                          filePath={path}
-                          workspaceRoot={activeCwd}
-                          hasStat={fileStats.has(path)}
-                          error={state?.error ?? false}
-                          truncated={state?.truncated ?? false}
-                          onRetry={retry}
-                        />
+                        <>
+                          {/* The submodule action sits at the row's own height, so it
+                              reads as an action on that file rather than on the diff. */}
+                          {pointer && selectedSubmodule === null ? (
+                            <Button
+                              size="micro"
+                              variant="ghost"
+                              className="-my-px"
+                              aria-label={`Show ${pointer.path} submodule changes`}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                selectSubmodulePointer(pointer);
+                              }}
+                            >
+                              Submodule changes
+                            </Button>
+                          ) : null}
+                          <DiffFileHeaderSuffix
+                            filePath={path}
+                            workspaceRoot={activeCwd}
+                            hasStat={fileStats.has(path)}
+                            error={state?.error ?? false}
+                            truncated={state?.truncated ?? false}
+                            onRetry={retry}
+                          />
+                        </>
                       );
                     }}
                     {...(lazySource
