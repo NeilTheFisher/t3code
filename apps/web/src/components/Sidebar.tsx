@@ -86,6 +86,7 @@ import {
   SettingsIcon,
 } from "lucide-react";
 import {
+  Fragment,
   useEffect,
   useLayoutEffect,
   useReducer,
@@ -197,6 +198,7 @@ import { cn } from "~/lib/utils";
 import { ProjectEnvironmentBadge } from "./ProjectEnvironmentBadge";
 import { ProjectRowActions } from "./ProjectComboboxRow";
 import {
+  buildBulkMoveToWorkspaceMenuItem,
   buildDraftActionMenuItems,
   buildThreadActionMenuItems,
   canMarkLatestRunUnread,
@@ -233,6 +235,7 @@ import {
   type SidebarListItem,
   type SidebarSection,
 } from "./Sidebar.logic";
+import { isSidebarHiddenThread } from "./Sidebar.logic";
 import {
   createSidebarCollisionDetection,
   createSidebarSortingStrategy,
@@ -276,6 +279,22 @@ import { SidebarContent, SidebarGroup, useSidebarMobile } from "./ui/sidebar";
 import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
 import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
 import { onNavigationBlocked } from "../lib/navigationBlockers";
+import { ThreadWorkspaceStrip } from "./sidebar/ThreadWorkspaceStrip";
+import {
+  countThreadWorkspaceAttention,
+  filterThreadsByWorkspace,
+  orderThreadWorkspaceSearch,
+  resolveAssignedWorkspaceId,
+  threadNeedsWorkspaceAttention,
+  threadWorkspaceSettledCount,
+  UNSORTED_WORKSPACE_SELECTION,
+  type ThreadWorkspaceFilter,
+} from "./sidebar/threadWorkspaces";
+import {
+  createSidebarListScrollGuard,
+  type SidebarListScrollGuard,
+} from "./sidebar/sidebarListScrollGuard";
+import { useThreadWorkspaces } from "../hooks/useThreadWorkspaces";
 import { SidebarHeaderIconButton, SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { TooltipScrollDismissArea } from "./ui/tooltip";
 import {
@@ -398,6 +417,7 @@ interface SidebarThreadPartitionInput {
   readonly workingShelfEnabled: boolean;
   /** Boring mode: folders list active threads by the user's latest message. */
   readonly sortActiveBySend: boolean;
+  readonly workspaceFilter: ThreadWorkspaceFilter | null;
   // Snooze wakes, the queued-turn grace and the Working shelf's exit grace depend
   // on the clock, so the minute tick, the precise snooze-wake tick and the inbox
   // tracker's expiry version are inputs: a new key repartitions.
@@ -450,6 +470,7 @@ function useSidebarThreads(input: {
   readonly folderGroups: readonly SidebarProjectSnapshot[] | null;
   // Keeps folders with no active threads, so a project the user filtered to or pinned can start one.
   readonly keepEmptyFolders: (group: SidebarProjectSnapshot) => boolean;
+  readonly workspaceFilter: ThreadWorkspaceFilter | null;
 }) {
   const {
     projectScopeKey,
@@ -463,6 +484,7 @@ function useSidebarThreads(input: {
     departingThreadKey,
     folderGroups,
     keepEmptyFolders: keepEmpty,
+    workspaceFilter,
   } = input;
   const shelfRouteThreadKey = routeRowThreadKey === departingThreadKey ? null : routeRowThreadKey;
   // Folders already separate the work, so boring mode has no Working shelf.
@@ -515,6 +537,7 @@ function useSidebarThreads(input: {
     optimisticDrop,
     workingShelfEnabled,
     sortActiveBySend: folderGroups !== null,
+    workspaceFilter,
     clockKey: `${nowMinute}:${snoozeWakeClock}:${inboxReturnsVersion}`,
   });
 
@@ -543,13 +566,13 @@ function useSidebarThreads(input: {
     unloadedSettledCount: olderSettledShelf.unloadedCount(partition.visibleThreads),
   });
   useOlderSettledShelfGrowth(olderSettledShelf, shelves.listedSettledThreads);
-  const {
-    settledCount,
-    hiddenSettledCount,
-    renderedSettledThreads,
-    visibleSnoozedThreads,
-    visibleWorkingThreads,
-  } = shelves;
+  const { renderedSettledThreads, visibleSnoozedThreads, visibleWorkingThreads } = shelves;
+  const settledCount = threadWorkspaceSettledCount({
+    heldCount: settledThreads.length,
+    unloadedCount: olderSettledShelf.unloadedCount(partition.visibleThreads),
+    filter: workspaceFilter,
+  });
+  const hiddenSettledCount = Math.max(0, settledCount - shelves.visibleSettledThreads.length);
   const projectFolders =
     folderGroups === null
       ? null
@@ -599,6 +622,7 @@ function useSidebarThreads(input: {
   return {
     ...partition,
     threads,
+    workingShelfEnabled,
     searchableThreads: [
       ...pinnedThreads,
       ...activeThreads,
@@ -717,7 +741,7 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     connectedEnvironmentIds: input.connectedEnvironmentIds,
   });
   return {
-    pinnedThreads:
+    pinnedThreads: filterThreadsByWorkspace(
       optimisticDrop?.section !== "pinned" || optimisticDrop.order === null
         ? partition.pinnedThreads
         : orderItemsByPreferredIds({
@@ -725,8 +749,10 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
             preferredIds: optimisticDrop.order,
             getId: threadShellKey,
           }),
+      input.workspaceFilter,
+    ),
     draggableThreadKeys,
-    activeThreads:
+    activeThreads: filterThreadsByWorkspace(
       optimisticDrop?.section !== "active" || optimisticDrop.order === null
         ? partition.activeThreads
         : orderItemsByPreferredIds({
@@ -734,9 +760,12 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
             preferredIds: optimisticDrop.order,
             getId: threadShellKey,
           }),
-    workingThreads: partition.workingThreads,
-    snoozedThreads: partition.snoozedThreads,
-    settledThreads: partition.settledThreads,
+      input.workspaceFilter,
+    ),
+    workingThreads: filterThreadsByWorkspace(partition.workingThreads, input.workspaceFilter),
+    snoozedThreads: filterThreadsByWorkspace(partition.snoozedThreads, input.workspaceFilter),
+    settledThreads: filterThreadsByWorkspace(partition.settledThreads, input.workspaceFilter),
+    searchableThreads: partition.searchableThreads,
     visibleThreads: partition.visibleThreads,
     snoozeNow: preciseNow,
     inboxReturnAt: inboxObservation.returnedAt,
@@ -1362,6 +1391,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     },
   );
 
+  const threadWorkspaces = useThreadWorkspaces();
+  const workspaceFilter = threadWorkspaces.filter;
+  const [dragOverWorkspaceId, setDragOverWorkspaceId] = useState<string | null>(null);
+  const [dragBelowThreadList, setDragBelowThreadList] = useState(false);
+  const listScrollGuardRef = useRef<SidebarListScrollGuard | null>(null);
+  const listScrollGuard = (): SidebarListScrollGuard => {
+    const existing = listScrollGuardRef.current;
+    if (existing !== null) return existing;
+    const guard = createSidebarListScrollGuard(() => threadListRef.current);
+    listScrollGuardRef.current = guard;
+    return guard;
+  };
   const {
     pinnedThreads,
     draggableThreadKeys,
@@ -1403,6 +1444,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     serverConfigs,
     connectedEnvironmentIds,
     optimisticDrop,
+    workspaceFilter,
     threads: listedThreads,
     delegatedUnderParent,
     routeRowThreadKey,
@@ -1416,6 +1458,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     keepEmptyFolders: (group) =>
       scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
   });
+
+  const workspaceAttention = countThreadWorkspaceAttention(
+    threads.filter((thread) => thread.archivedAt === null && !isSidebarHiddenThread(thread)),
+    workspaceFilter,
+    threadNeedsWorkspaceAttention,
+  );
 
   // Ranked across environments as the palette ranks them, so one
   // environment's list does not sit above another's better matches; rows
@@ -1482,7 +1530,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       // Keep the unvirtualized sidebar search list bounded when a query matches a large project name.
       titleLimit: 50,
     });
-  const threadSearchResults = [...threadTitleResults, ...threadContentResults];
+  const { results: threadSearchResults, otherWorkspacesStartIndex } = orderThreadWorkspaceSearch(
+    [...threadTitleResults, ...threadContentResults],
+    workspaceFilter,
+  );
   // Only rows listed for their messages show one, and open find on it.
   const threadSearchMatchByKey = new Map(
     threadContentResults.flatMap((thread) => {
@@ -1883,17 +1934,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     };
   };
 
-  // Folder rows only drag out to the composer; folders own their order, so nothing drops in the list.
   const isContextDrag =
     projectFolders !== null ||
     dragState?.contextDrag === true ||
     dragState?.activeSection === "working";
-  const dragTargetSection = isContextDrag ? null : (dragState?.targetSection ?? null);
+  const dragTargetSection =
+    isContextDrag || dragBelowThreadList ? null : (dragState?.targetSection ?? null);
   const finishThreadDrag = (started: boolean) => {
     dragSensorRef.current = null;
     contextDragKeyRef.current = null;
     const scroll = dragScrollRef.current;
     dragScrollRef.current = null;
+    setDragOverWorkspaceId(null);
+    setDragBelowThreadList(false);
+    listScrollGuard().stop();
     endThreadContextDrag();
     if (started) {
       listMotionRef.current?.release(scroll && !scroll.outside ? scroll.labelHeight : 0);
@@ -1916,6 +1970,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       return ref ? [ref] : [];
     });
   };
+  /** Everything below the visible list is drop-target territory, never a scroll zone. */
+  const pointerBelowThreadList = (point: { x: number; y: number }): boolean =>
+    listScrollGuard().isBelowList(point);
   const pointerOutsideThreadList = (point: { x: number; y: number }) => {
     // Search results replace the thread list, so only one of them is mounted.
     const bounds = (threadListRef.current ?? searchResultsListRef.current)?.getBoundingClientRect();
@@ -1928,10 +1985,40 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     scroll.outside = true;
     if (scroll.viewport.scrollTop !== scroll.top) scroll.viewport.scrollTop = scroll.top;
   };
+
+  const workspaceIdAtPoint = (clientX: number, clientY: number): string | null => {
+    if (!threadWorkspaces.enabled) return null;
+    const element = document
+      .elementFromPoint(clientX, clientY)
+      ?.closest<HTMLElement>("[data-workspace-id]");
+    return element?.dataset.workspaceId ?? null;
+  };
+  /** Unsorted is a strip slot, so dropping there clears the assignment instead of writing one. */
+  const dropTargetWorkspaceId = (slotId: string): string | null =>
+    slotId === UNSORTED_WORKSPACE_SELECTION ? null : slotId;
   const moveThreadContextDrag = (point: { x: number; y: number }) => {
+    const belowList = pointerBelowThreadList(point);
+    setDragBelowThreadList((current) => (current === belowList ? current : belowList));
+    if (belowList) listScrollGuard().start();
+    else listScrollGuard().stop();
+    if (belowList) {
+      // The footer is a workspace drop zone, not a list section. Freezing the
+      // target and the scroll offset keeps the rows and the pinned section
+      // exactly where the drag started.
+      setDragOverWorkspaceId(workspaceIdAtPoint(point.x, point.y));
+      setDragState((current) =>
+        current === null || current.targetSection === null
+          ? current
+          : { ...current, targetSection: null },
+      );
+      const threads = contextDragThreads();
+      const title =
+        threadByKeyRef.current.get(contextDragKeyRef.current ?? "")?.title.trim() || "Thread";
+      moveThreadContextDragGhost(point, { title, count: threads.length });
+      return true;
+    }
     // Search results cannot reorder, so their context preview starts inside the list.
-    const contextDrag = searchResultsListRef.current !== null || pointerOutsideThreadList(point);
-    setDragState((current) =>
+    const contextDrag = searchResultsListRef.current !== null || pointerOutsideThreadList(point);    setDragState((current) =>
       current === null || current.contextDrag === contextDrag
         ? current
         : { ...current, contextDrag },
@@ -1953,6 +2040,22 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     return true;
   };
   const dropThreadContextDrag = (point: { x: number; y: number }) => {
+    const belowList = pointerBelowThreadList(point);
+    setDragBelowThreadList(false);
+    listScrollGuard().stop();
+    if (belowList) {
+      setDragOverWorkspaceId(null);
+      const workspaceId = workspaceIdAtPoint(point.x, point.y);
+      if (workspaceId !== null) {
+        threadWorkspaces.assignThreads(
+          contextDragThreads().map(scopedThreadKey),
+          dropTargetWorkspaceId(workspaceId),
+        );
+      }
+      // Consume the release: below the list is workspace territory, so it must
+      // neither reorder the list nor attach chat context.
+      return true;
+    }
     if (!pointerOutsideThreadList(point)) return false;
     restoreDragScroll();
     dropThreadContext(point, contextDragThreads());
@@ -2230,7 +2333,86 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     previousShelfLayoutKeyRef.current = shelfLayoutKey;
     listMotionRef.current?.update(listMotionPass.animate && shelvesUnchanged);
   }, [listMotionPass, shelfLayoutKey]);
+  // Workspace icons sit outside the sortable list, so a drop on one is found by hit-testing the
+  // pointer rather than by an `over` id dnd-kit knows about.
+  const pointAtPointer = (event: DragOverEvent | DragEndEvent): { x: number; y: number } | null => {
+    const activator = event.activatorEvent;
+    if (!("clientX" in activator) || typeof activator.clientX !== "number") return null;
+    const clientY =
+      "clientY" in activator && typeof activator.clientY === "number" ? activator.clientY : null;
+    if (clientY === null) return null;
+    return { x: activator.clientX + event.delta.x, y: clientY + event.delta.y };
+  };
+  const workspaceIdAtPointer = (event: DragOverEvent | DragEndEvent): string | null => {
+    const point = pointAtPointer(event);
+    return point === null ? null : workspaceIdAtPoint(point.x, point.y);
+  };
+  /**
+   * Search results render outside the sortable list, so their rows cannot be dnd-kit
+   * drags. They use the sidebar's pointer sensor directly and file the thread
+   * through the same workspace hit-test the list drop uses.
+   */
+  const startSearchRowDrag = useStableCallback(
+    (event: PointerEvent, threadKey: string, threadTitle: string) => {
+      if (!event.isPrimary || event.button !== 0 || dragSensorRef.current !== null) return;
+      contextDragKeyRef.current = threadKey;
+      const selection = useThreadSelectionStore.getState().selectedThreadKeys;
+      const count = selection.has(threadKey) ? Math.max(selection.size, 1) : 1;
+      const title = threadTitle.trim() || "Thread";
+      dragSensorRef.current = new SidebarPointerSensor({
+        active: threadKey,
+        event,
+        options: {
+          distance: SIDEBAR_DRAG_DISTANCE,
+          onAttach: attachDragSensor,
+          onFinish: (started) => {
+            setDragOverWorkspaceId(null);
+            finishThreadDrag(started);
+          },
+          onMove: (point) => {
+            setDragOverWorkspaceId(workspaceIdAtPoint(point.x, point.y));
+            moveThreadContextDragGhost(point, { title, count });
+            return true;
+          },
+          onDrop: (point) => {
+            const workspaceId = workspaceIdAtPoint(point.x, point.y);
+            setDragOverWorkspaceId(null);
+            if (workspaceId !== null) {
+              threadWorkspaces.assignThreads(
+                contextDragThreads().map(scopedThreadKey),
+                dropTargetWorkspaceId(workspaceId),
+              );
+            }
+            return true;
+          },
+        },
+        onPending: () => {},
+        onStart: () => {},
+        onMove: () => {},
+        onEnd: () => {},
+        onCancel: () => {},
+        onAbort: () => {},
+      });
+    },
+  );
   const handleThreadDragOver = (event: DragOverEvent) => {
+    const point = pointAtPointer(event);
+    if (point !== null && pointerBelowThreadList(point)) {
+      // The footer is workspace territory: keep the list's target and offset
+      // frozen so no section expands under the pointer.
+      listScrollGuard().start();
+      setDragOverWorkspaceId(workspaceIdAtPoint(point.x, point.y));
+      setDragState((current) =>
+        current === null ||
+        current.activeKey !== String(event.active.id) ||
+        current.targetSection === null
+          ? current
+          : { ...current, targetSection: null },
+      );
+      return;
+    }
+    listScrollGuard().stop();
+    setDragOverWorkspaceId(workspaceIdAtPointer(event));
     const target = event.over
       ? resolveSidebarDropTarget(sidebarListItems, String(event.active.id), String(event.over.id))
       : null;
@@ -2250,7 +2432,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       : resolveDraggedSettledOrder(dragState, threadByKey, settledThreads);
   const sidebarSortingStrategy = createSidebarSortingStrategy({
     items: sidebarListItems,
-    enabled: !isContextDrag,
+    enabled: !isContextDrag && !dragBelowThreadList,
+    boundaryLabelHeight: SIDEBAR_DRAG_LABEL_HEIGHT,
     settledOrder: draggedSettledOrder,
     settledExpanded: settledShelfExpanded,
     settledVisibleCount,
@@ -2301,7 +2484,36 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       },
     );
   })();
+  // A row shows its workspace only in the unfiltered list; the strip's filter
+  // already scopes the rest, and repeating it there would be noise.
+  const threadWorkspaceByKey = new Map<string, { readonly name: string; readonly tint: string }>();
+  if (threadWorkspaces.activeWorkspaceId === null) {
+    const workspaceById = new Map(threadWorkspaces.workspaces.map((entry) => [entry.id, entry]));
+    for (const [workspaceKey, workspaceId] of Object.entries(threadWorkspaces.assignments)) {
+      const workspace = workspaceById.get(workspaceId);
+      if (workspace !== undefined) {
+        threadWorkspaceByKey.set(workspaceKey, { name: workspace.name, tint: workspace.tint });
+      }
+    }
+  }
   const handleThreadDragEnd = (event: DragEndEvent) => {
+    const point = pointAtPointer(event);
+    const belowList = point !== null && pointerBelowThreadList(point);
+    const droppedWorkspaceId = point === null ? null : workspaceIdAtPoint(point.x, point.y);
+    setDragOverWorkspaceId(null);
+    setDragBelowThreadList(false);
+    listScrollGuard().stop();
+    if (droppedWorkspaceId !== null) {
+      const activeKey = String(event.active.id);
+      const selection = useThreadSelectionStore.getState().selectedThreadKeys;
+      const threadKeys =
+        selection.has(activeKey) && selection.size > 1 ? [...selection] : [activeKey];
+      threadWorkspaces.assignThreads(threadKeys, dropTargetWorkspaceId(droppedWorkspaceId));
+      return;
+    }
+    // Below the list but not on an icon: consume the drop so releasing there
+    // neither reorders the list nor attaches chat context.
+    if (belowList) return;
     if (projectFolders !== null) return;
     const activeKey = String(event.active.id);
     const activeSection = sectionByThreadKey.get(activeKey);
@@ -2557,6 +2769,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         timestampFormat,
         selectedThreads[0]!.environmentId,
       );
+      const bulkWorkspaceMenu = (() => {
+        if (!threadWorkspaces.enabled) return null;
+        return buildBulkMoveToWorkspaceMenuItem({
+          workspaces: threadWorkspaces.workspaces,
+          selectedCount: selectedThreads.length,
+          assignedWorkspaceIds: selectedThreads.map((thread) =>
+            resolveAssignedWorkspaceId(
+              threadWorkspaces.assignments,
+              scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
+              threadWorkspaces.workspaces,
+            ),
+          ),
+        });
+      })();
       const clicked = await settlePromise(() =>
         api.contextMenu.show(
           [
@@ -2591,6 +2817,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   },
                 ]
               : []),
+            ...(bulkWorkspaceMenu ? [bulkWorkspaceMenu] : []),
             ...(titleRegenerationMenuItem
               ? [
                   {
@@ -2640,6 +2867,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         !checkThreadOperations(actionTargets, isThreadTriageAction(clicked.value))
       )
         return;
+      if (clicked.value?.startsWith("move-to-workspace:")) {
+        const targetId = clicked.value.slice("move-to-workspace:".length);
+        threadWorkspaces.assignThreads(threadKeys, targetId === "none" ? null : targetId);
+        clearSelection();
+        return;
+      }
       if (clicked.value?.startsWith("snooze:")) {
         const preset =
           clicked.value === "snooze:custom"
@@ -2924,6 +3157,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 readCanMoveThreads(threadRef.environmentId),
               canTurnIntoProject: canTurnThreadIntoProject(threadRef),
               canRename: !fromSearch,
+              workspaceMenu: (() => {
+                if (!threadWorkspaces.enabled) return null;
+                return {
+                  workspaces: threadWorkspaces.workspaces.map((workspace) => ({
+                    id: workspace.id,
+                    name: workspace.name,
+                  })),
+                  assignedWorkspaceId: resolveAssignedWorkspaceId(
+                    threadWorkspaces.assignments,
+                    threadKey,
+                    threadWorkspaces.workspaces,
+                  ),
+                };
+              })(),
               supports: {
                 settlement: configLoaded,
                 autoSettleOptOut: supportsAutoSettleOptOut,
@@ -2943,6 +3190,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           !checkThreadOperations([thread], isThreadTriageAction(clicked.value))
         )
           return;
+        if (clicked.value?.startsWith("move-to-workspace:")) {
+          const targetId = clicked.value.slice("move-to-workspace:".length);
+          threadWorkspaces.assignThreads([threadKey], targetId === "none" ? null : targetId);
+          return;
+        }
         if (clicked.value?.startsWith("snooze:")) {
           const preset =
             clicked.value === "snooze:custom"
@@ -3581,9 +3833,21 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     );
                     const isHighlighted = activeSearchResultIndex === index;
                     return (
-                      <SidebarSearchResultRow
+                      <Fragment key={threadKey}>
+                        {index === otherWorkspacesStartIndex ? (
+                          <li
+                            aria-hidden="true"
+                            className="flex items-center gap-2 px-2 pt-3 pb-1"
+                            role="presentation"
+                          >
+                            <span className="text-2xs font-medium text-sidebar-muted-foreground">
+                              Other workspaces
+                            </span>
+                            <span className="h-px flex-1 bg-sidebar-border" />
+                          </li>
+                        ) : null}
+                        <SidebarSearchResultRow
                         isSettled={settledThreadKeys.has(threadKey)}
-                        key={threadKey}
                         thread={thread}
                         project={
                           projectByKey.get(`${thread.environmentId}:${thread.projectId}`) ?? null
@@ -3618,6 +3882,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         }
                         searchQuery={threadSearchQuery}
                         searchMatchQuery={threadSearch.query}
+                        onDragStart={(event) => startSearchRowDrag(event, threadKey, thread.title)}
                         onHighlight={() => {
                           setScrollActiveSearchResult(false);
                           setActiveSearchResultIndex(index);
@@ -3625,11 +3890,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         onSelect={() => selectThreadSearchResult(thread)}
                         onContextMenu={handleSearchResultContextMenu}
                         onFileDropThreads={handleThreadFileDrop}
-                      />
+                        />
+                      </Fragment>
                     );
                   })}
-                </ul>
-              </DndContext>
             ) : (
               <p
                 role="status"
@@ -3687,7 +3951,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           {!isSearchingThreads ? (
             <DndContext
               sensors={dndSensors}
-              autoScroll={isContextDrag ? false : SIDEBAR_AUTO_SCROLL}
+              autoScroll={isContextDrag || dragBelowThreadList ? false : SIDEBAR_AUTO_SCROLL}
               collisionDetection={dndCollisionDetection}
               modifiers={dndModifiers}
               onDragStart={handleThreadDragStart}
@@ -4055,7 +4319,26 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ) : null}
         </SidebarGroup>
       </SidebarContent>
-      <SidebarChromeFooter />
+      <SidebarChromeFooter
+        workspacesSlot={
+          threadWorkspaces.enabled ? (
+            <ThreadWorkspaceStrip
+              activeWorkspaceId={threadWorkspaces.activeWorkspaceId}
+              attentionByWorkspace={workspaceAttention.byWorkspace}
+              attentionTotal={workspaceAttention.total}
+              attentionUnsorted={workspaceAttention.unsorted}
+              dragOverWorkspaceId={dragOverWorkspaceId}
+              onCreate={() => threadWorkspaces.createWorkspace("Workspace")}
+              onDelete={(workspaceId) => threadWorkspaces.deleteWorkspace(workspaceId)}
+              onSelect={(workspaceId) => threadWorkspaces.setActiveWorkspaceId(workspaceId)}
+              onUpdate={(workspaceId, patch) =>
+                threadWorkspaces.updateWorkspace(workspaceId, patch)
+              }
+              workspaces={threadWorkspaces.workspaces}
+            />
+          ) : null
+        }
+      />
     </SidebarFolderDrop>
   );
 }
