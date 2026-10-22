@@ -59,7 +59,7 @@ const layerServerConfig = ServerConfig.layerTest(process.cwd(), {
 });
 const layerTest = GitVcsDriver.layer.pipe(
   Layer.provideMerge(layerServerConfig),
-  Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+  Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NodeCrypto.layerDigest)),
 );
 
 const makeNonRepositoryHandle = () =>
@@ -915,6 +915,36 @@ it.effect("resolves a branch's base once while its refs and branch config are un
   ).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("reads the diff for a commit range", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const driver = yield* GitVcsDriver.GitVcsDriver;
+      const cwd = yield* makeTmpDir();
+      yield* initRepoWithCommit(cwd);
+      yield* writeTextFile(cwd, "second.txt", "second\n");
+      yield* git(cwd, ["add", "."]);
+      yield* git(cwd, ["commit", "-m", "second"]);
+      const head = (yield* git(cwd, ["rev-parse", "HEAD"])).trim();
+      const parent = (yield* git(cwd, ["rev-parse", "HEAD^"])).trim();
+
+      const preview = yield* driver.getReviewDiffPreview({
+        cwd,
+        commitRange: { from: parent, to: head },
+      });
+
+      assert.deepStrictEqual(
+        preview.sources.map((source) => source.kind),
+        ["commit-range"],
+      );
+      assert.include(preview.sources[0]!.diff, "+second");
+      assert.deepStrictEqual(
+        preview.sources[0]!.files?.map((file) => file.path),
+        ["second.txt"],
+      );
+    }),
+  ).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("keeps a branch's base cached while only other refs' commits move", () =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -1346,25 +1376,27 @@ it.effect("invalidates cached metadata after interrupted worktree creation", () 
 );
 
 it.effect("re-reads origin remote status after cache TTL expiry and bypassed invalidation", () =>
-  Effect.gen(function* () {
-    const driver = yield* GitVcsDriver.GitVcsDriver;
-    const cwd = yield* makeTmpDir();
-    const remote = yield* makeTmpDir("git-vcs-driver-remote-");
-    yield* initRepoWithCommit(cwd);
-    yield* git(remote, ["init", "--bare"]);
+  Effect.scoped(
+    Effect.gen(function* () {
+      const driver = yield* GitVcsDriver.GitVcsDriver;
+      const cwd = yield* makeTmpDir();
+      const remote = yield* makeTmpDir("git-vcs-driver-remote-");
+      yield* initRepoWithCommit(cwd);
+      yield* git(remote, ["init", "--bare"]);
 
-    assert.equal((yield* driver.statusDetailsLocal(cwd)).hasOriginRemote, false);
+      assert.equal((yield* driver.statusDetailsLocal(cwd)).hasOriginRemote, false);
 
-    yield* git(cwd, ["remote", "add", "origin", remote]);
+      yield* git(cwd, ["remote", "add", "origin", remote]);
 
-    const stillCached = yield* driver.statusDetailsLocal(cwd);
-    assert.equal(stillCached.hasOriginRemote, false);
+      const stillCached = yield* driver.statusDetailsLocal(cwd);
+      assert.equal(stillCached.hasOriginRemote, false);
 
-    yield* TestClock.adjust("6 minutes");
+      yield* TestClock.adjust("6 minutes");
 
-    const afterExpiry = yield* driver.statusDetailsLocal(cwd);
-    assert.equal(afterExpiry.hasOriginRemote, true);
-  }).pipe(Effect.provide(layerTest)),
+      const afterExpiry = yield* driver.statusDetailsLocal(cwd);
+      assert.equal(afterExpiry.hasOriginRemote, true);
+    }),
+  ).pipe(Effect.provide(layerTest)),
 );
 
 it.effect("coalesces concurrent ref pages into one repository snapshot", () =>
@@ -1380,7 +1412,7 @@ it.effect("coalesces concurrent ref pages into one repository snapshot", () =>
           if (!ChildProcess.isStandardCommand(command)) {
             return yield* Effect.die("expected a standard Git command");
           }
-          yield* Ref.update(spawnedArgs, (current) => [...current, command.args]);
+          yield* Ref.update(spawnedArgs, (current) => [...current, command.args.map(String)]);
           const isWorktreeScan =
             command.args.includes("worktree") && command.args.includes("--porcelain");
           const shouldDelay =
@@ -1480,7 +1512,11 @@ it.effect("coalesces concurrent ref pages into one repository snapshot", () =>
         2,
       );
     }),
-  ).pipe(Effect.provide(layerServerConfig.pipe(Layer.provideMerge(NodeServices.layer)))),
+  ).pipe(
+    Effect.provide(
+      layerServerConfig.pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layerDigest))),
+    ),
+  ),
 );
 
 describe("pullCurrentBranch", () => {
@@ -2945,6 +2981,79 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         assert.equal(remoteStatus.isRepo, false);
         assert.equal(refs.isRepo, false);
         assert.deepStrictEqual(refs.refs, []);
+      }),
+    );
+  });
+
+  describe("log graph", () => {
+    it.effect("marks the checkout's uncommitted changes, and stays quiet when clean", () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
+        yield* initRepoWithCommit(cwd);
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+
+        const clean = yield* driver.logGraph({ cwd, includeRemotes: false });
+        assert.equal(clean.commits.length, 1);
+        assert.isUndefined(clean.workingTree);
+
+        // One tracked modification and one untracked file: two changed paths, and
+        // the line total covers only what `git diff HEAD` can measure.
+        yield* writeTextFile(cwd, "README.md", "# test\n\nchange\n");
+        yield* writeTextFile(cwd, "untracked.txt", "one\ntwo\n");
+
+        const dirty = yield* driver.logGraph({ cwd, includeRemotes: false });
+        assert.equal(dirty.workingTree?.changedFiles, 2);
+        assert.equal(dirty.workingTree?.additions, 2);
+        assert.equal(dirty.workingTree?.deletions, 0);
+
+        // A staged-then-reverted checkout reads as clean again.
+        yield* git(cwd, ["checkout", "--", "README.md"]);
+        yield* git(cwd, ["clean", "-f"]);
+        const cleanAgain = yield* driver.logGraph({ cwd, includeRemotes: false });
+        assert.isUndefined(cleanAgain.workingTree);
+      }),
+    );
+  });
+
+  describe("log graph worktrees", () => {
+    it.effect("lists every checkout, marking the primary one and each dirty state", () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTmpDir();
+        yield* initRepoWithCommit(cwd);
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+        const primaryBranch = yield* git(cwd, ["branch", "--show-current"]);
+        const pathService = yield* Path.Path;
+        const linkedPath = pathService.join(yield* makeTmpDir(), "linked");
+        yield* git(cwd, ["worktree", "add", "-b", "feature/linked", linkedPath]);
+
+        const clean = yield* driver.logGraph({ cwd, includeRemotes: false });
+        assert.equal(clean.worktrees?.length, 2);
+        const main = clean.worktrees?.find((worktree) => worktree.isMain);
+        const linked = clean.worktrees?.find((worktree) => !worktree.isMain);
+        assert.equal(main?.path, cwd);
+        assert.equal(main?.branch, primaryBranch);
+        assert.isTrue(main?.isCurrent);
+        assert.equal(linked?.path, linkedPath);
+        assert.equal(linked?.branch, "feature/linked");
+        assert.isFalse(linked?.isCurrent);
+        assert.isFalse(main?.dirty);
+        assert.isFalse(linked?.dirty);
+
+        // Opening the graph from the linked checkout changes only which checkout
+        // is current: the refs and commits are the same repository-wide.
+        const fromLinked = yield* driver.logGraph({ cwd: linkedPath, includeRemotes: false });
+        assert.equal(fromLinked.currentBranch, "feature/linked");
+        assert.equal(
+          fromLinked.worktrees?.find((worktree) => worktree.isCurrent)?.path,
+          linkedPath,
+        );
+        assert.equal(fromLinked.worktrees?.find((worktree) => worktree.isMain)?.path, cwd);
+
+        // Uncommitted work marks only the checkout that holds it.
+        yield* writeTextFile(linkedPath, "README.md", "# test\n\nchanged\n");
+        const dirty = yield* driver.logGraph({ cwd, includeRemotes: false });
+        assert.isTrue(dirty.worktrees?.find((worktree) => !worktree.isMain)?.dirty);
+        assert.isFalse(dirty.worktrees?.find((worktree) => worktree.isMain)?.dirty);
       }),
     );
   });
@@ -4808,7 +4917,50 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         }),
     );
 
-    it.effect("keeps the patch format clients parse when the repository changes it", () =>
+    it.effect("reveals uncommitted work inside a submodule", () =>
+      Effect.gen(function* () {
+        const sub = yield* makeTmpDir();
+        yield* initRepoWithCommit(sub);
+        const subFrom = yield* git(sub, ["rev-parse", "HEAD"]);
+
+        const cwd = yield* makeTmpDir();
+        yield* initRepoWithCommit(cwd);
+        const pathService = yield* Path.Path;
+        const submoduleCwd = pathService.join(cwd, "t3code");
+        yield* git(cwd, ["clone", sub, "t3code"]);
+        yield* git(cwd, ["update-index", "--add", "--cacheinfo", `160000,${subFrom},t3code`]);
+        yield* git(cwd, ["commit", "-m", "record submodule pointer"]);
+
+        // Work that only exists in the submodule's working tree.
+        yield* writeTextFile(submoduleCwd, "README.md", "# test\n\nuncommitted\n");
+
+        const driver = yield* GitVcsDriver.GitVcsDriver;
+        const preview = yield* driver.getReviewDiffPreview({
+          cwd,
+          submodule: { path: "t3code", from: subFrom },
+        });
+        const source = preview.sources[0]!;
+        assert.equal(source.kind, "submodule-range");
+        assert.isNull(source.headRef);
+        assert.include(source.title, "t3code");
+        assert.include(source.diff, "+uncommitted");
+
+        const contents = yield* driver.getReviewDiffFileContents({
+          cwd,
+          sourceKind: "submodule-range",
+          submodulePath: "t3code",
+          changeType: "change",
+          baseRef: subFrom,
+          headRef: null,
+          oldPath: "README.md",
+          newPath: "README.md",
+        });
+        assert.equal(contents.oldContents, "# test\n");
+        assert.equal(contents.newContents, "# test\n\nuncommitted\n");
+      }),
+    );
+
+    it.effect("keeps a/ and b/ patch prefixes when the repository disables them", () =>
       Effect.gen(function* () {
         const cwd = yield* makeTmpDir();
         const { initialBranch } = yield* initRepoWithCommit(cwd);
@@ -5691,7 +5843,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
       }),
     );
 
-    it.effect("includes full file context in worktree and branch previews", () =>
+    it.effect("keeps worktree and branch previews to the changed hunks", () =>
       Effect.gen(function* () {
         const cwd = yield* makeTmpDir();
         const { initialBranch } = yield* initRepoWithCommit(cwd);
@@ -5720,10 +5872,12 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         const worktreeDiff = preview.sources.find((source) => source.kind === "working-tree")?.diff;
         const branchDiff = preview.sources.find((source) => source.kind === "branch-range")?.diff;
 
-        assert.include(worktreeDiff, "@@ -1,200 +1,200 @@");
-        assert.include(branchDiff, "@@ -1,200 +1,200 @@");
-        assert.include(worktreeDiff, " line 1");
-        assert.include(branchDiff, " line 200");
+        // Standard context keeps the panel collapsed with "show more lines" controls;
+        // expanding loads the file rather than shipping all 200 lines per preview.
+        assert.include(worktreeDiff, "@@ -147,7 +147,7 @@");
+        assert.include(branchDiff, "@@ -97,7 +97,7 @@");
+        assert.notInclude(worktreeDiff, "\n line 1\n");
+        assert.notInclude(branchDiff, " line 200");
       }),
     );
   });
@@ -7166,7 +7320,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         const commands: Array<ReadonlyArray<string>> = [];
         const spawner = ChildProcessSpawner.make((command) =>
           Effect.gen(function* () {
-            if (ChildProcess.isStandardCommand(command)) commands.push(command.args);
+            if (ChildProcess.isStandardCommand(command)) commands.push(command.args.map(String));
             return yield* delegate.spawn(command);
           }),
         );
@@ -7186,7 +7340,7 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
           assert.equal(commands.filter((args) => args[0] === "show-ref").length, existenceReads);
           assert.equal(commands.filter((args) => args[0] === "for-each-ref").length, trackingReads);
           assert.deepEqual(
-            commands.filter((args) => args[0] === "branch"),
+            commands.filter((args) => args[0] === "branch" && args[1] === "--show-current"),
             [["branch", "--show-current"]],
           );
         };
@@ -7198,7 +7352,13 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
           commands.length = 0;
           const result = yield* driver.switchRef({ cwd, refName: "origin/remote-only" });
           assert.equal(result.refName, "remote-only");
-          assertCheckout(["checkout", "--track", "origin/remote-only", "--"], 3, 0);
+          // The tracking branch is created first so the checkout itself takes no
+          // shared-config lock; the checkout moves to the branch by name.
+          assert.deepEqual(
+            commands.filter((args) => args[0] === "branch" && args[1] === "--track"),
+            [["branch", "--track", "--", "remote-only", "origin/remote-only"]],
+          );
+          assertCheckout(["checkout", "remote-only", "--"], 3, 0);
           assert.equal(
             yield* git(cwd, ["rev-parse", "--abbrev-ref", "@{upstream}"]),
             "origin/remote-only",
