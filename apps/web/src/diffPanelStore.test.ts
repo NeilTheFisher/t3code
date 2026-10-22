@@ -4,6 +4,7 @@ import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
+  isGitDiffSelection,
   resolveToolCallDiffTarget,
   selectThreadDiffPanelSelection,
   selectThreadGitRepositoryPath,
