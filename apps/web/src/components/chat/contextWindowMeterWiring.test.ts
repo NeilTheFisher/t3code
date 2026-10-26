@@ -1,21 +1,23 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import chatComposerSource from "./ChatComposer.tsx?raw";
-import chatViewSource from "../ChatView.tsx?raw";
+import threadDetailsPanelSource from "./ThreadDetailsPanel.tsx?raw";
+import threadDetailsUsageSource from "./ThreadDetailsUsage.tsx?raw";
 
-// The context window indicator is the fork's main feature and has been lost to
-// rebase merges more than once. It only renders when two wires stay connected:
-// ChatView hands the composer the derived snapshot, and ChatComposer gates it on
-// the opt-in setting. These guards fail loudly if either wire is dropped.
+// The context window indicator has been lost to rebase merges before: it now lives
+// in the thread details panel, which must pass the thread's context window into the
+// usage section, and that section must render both the meter and provider limits.
+// These guards fail if either wire is dropped.
 describe("context window indicator wiring", () => {
-  it("passes the derived context window snapshot into the composer", () => {
-    expect(chatViewSource).toMatch(/activeContextWindow=\{activeContextWindow\}/);
+  it("passes the thread's context window into the usage section", () => {
+    expect(threadDetailsPanelSource).toMatch(
+      /<ThreadDetailsContext usage=\{props\.usage\.contextWindow\} \/>/,
+    );
+    expect(threadDetailsPanelSource).toContain("<ThreadDetailsUsage");
   });
 
-  it("lets the composer render the meter only while the setting is enabled", () => {
-    expect(chatComposerSource).toContain("<ContextWindowMeter");
-    expect(chatComposerSource).toMatch(
-      /settings\.contextWindowMeterEnabled\s*\?\s*activeContextWindow\s*:\s*null/,
-    );
+  it("renders the context window meter and the provider limits", () => {
+    expect(threadDetailsUsageSource).toContain("export function ThreadDetailsContext");
+    expect(threadDetailsUsageSource).toContain("formatContextWindowTokens(usage.usedTokens)");
+    expect(threadDetailsUsageSource).toMatch(/limits\.windows\.map\(\(window\) => <LimitRow/);
   });
 });

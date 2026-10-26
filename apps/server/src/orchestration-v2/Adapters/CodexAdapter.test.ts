@@ -7297,9 +7297,9 @@ describe("CodexAdapter file-change approval paths", () => {
         assert.deepEqual(
           fileChanges[0]?.type === "file_change" ? fileChanges[0].changes : undefined,
           [
-            { operation: "update", path: "/w/d.ts", oldPath: "/w/c.ts" },
-            { operation: "delete", path: "/w/e.ts" },
-            { operation: "add", path: "/w/a.ts" },
+            { operation: "update", path: "/w/d.ts", oldPath: "/w/c.ts", patch: "@@" },
+            { operation: "delete", path: "/w/e.ts", patch: "gone" },
+            { operation: "add", path: "/w/a.ts", patch: "export {};" },
           ],
         );
         assert.equal(
