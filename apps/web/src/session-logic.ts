@@ -800,10 +800,7 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
       continue;
     }
 
-    const mcpApp =
-      item.type === "dynamic_tool" && item.status === "completed"
-        ? mcpAppFromToolItem(item)
-        : undefined;
+    const mcpApp = item.type === "dynamic_tool" ? mcpAppFromToolItem(item) : undefined;
     if (mcpApp !== undefined) {
       entries.push({
         id: item.id,
@@ -906,10 +903,8 @@ export interface ModelChangeNotice {
 }
 
 /**
- * Derives "Switched from X to Y" notices from consecutive runs. Runs are the
- * only v2 record of the model a turn was sent with, so a switch is visible
- * exactly where two consecutive runs differ in provider instance or model.
- * `modelLabel` resolves a selection to a display name; without it the raw
+ * "Switched from X to Y" notices from consecutive runs, the only v2 record of
+ * the model a turn used. `modelLabel` names a selection; without it the raw
  * model id is used.
  */
 export function deriveModelChangeNotices(
@@ -972,9 +967,18 @@ export function mergeModelChangeNotices(
   return merged;
 }
 
+/**
+ * One entry per notice, kept across derivations: the timeline's row builder re-renders from a
+ * state update when its input arrays change identity, so a fresh entry object on every render
+ * would keep that loop alive.
+ */
+const modelChangeNoticeEntries = new Map<string, { entry: TimelineEntry; summary: string }>();
+
 /** Reuses the standalone `system_notice` work row so no new timeline kind is needed. */
 function modelChangeNoticeEntry(notice: ModelChangeNotice): TimelineEntry {
-  return {
+  const cached = modelChangeNoticeEntries.get(notice.id);
+  if (cached !== undefined && cached.summary === notice.summary) return cached.entry;
+  const entry: TimelineEntry = {
     id: notice.id,
     kind: "work",
     createdAt: notice.createdAt,
@@ -987,6 +991,8 @@ function modelChangeNoticeEntry(notice: ModelChangeNotice): TimelineEntry {
       itemType: "system_notice",
     },
   };
+  modelChangeNoticeEntries.set(notice.id, { entry, summary: notice.summary });
+  return entry;
 }
 
 type AttachmentResource = Extract<AssetResource, { readonly _tag: "attachment" }>;
