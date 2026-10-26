@@ -62,6 +62,8 @@ export interface TimelineRowSharedState {
   threadRef: ScopedThreadRef | null;
   markdownCwd: string | undefined;
   resolvedTheme: "light" | "dark";
+  /** Read-aloud controls appear on assistant rows only when the user turned TTS on. */
+  ttsEnabled: boolean;
   workspaceRoot: string | undefined;
   /** Bare commands on this host run in cmd or PowerShell. */
   windowsHost?: boolean;

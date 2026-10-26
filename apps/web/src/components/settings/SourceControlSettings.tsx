@@ -41,6 +41,7 @@ import { SourceControlAccountSettings } from "./SourceControlAccountSettings";
 import { SourceControlAppSignInSettings } from "./SourceControlAppSignInSettings";
 import { SourceControlTokenSettings } from "./SourceControlTokenSettings";
 import { RedactedSensitiveText } from "./RedactedSensitiveText";
+import { GerritCredentialsSettings } from "./GerritCredentialsSettings";
 import { SourceControlWritingSettingsSection } from "./SourceControlWritingSettings";
 import {
   SettingsPageContainer,
@@ -129,16 +130,6 @@ function itemStatusDot(item: VcsDiscoveryItem | SourceControlProviderDiscoveryIt
   }
   if (item.status !== "available") return "bg-warning";
   return "bg-success";
-}
-
-function sourceControlItemIcon(
-  item: VcsDiscoveryItem | SourceControlProviderDiscoveryItem,
-): ReactNode {
-  const host = isProviderDiscoveryItem(item) ? sourceControlClients.find(item.kind) : undefined;
-  const Icon = isProviderDiscoveryItem(item)
-    ? host && sourceControlIcon(host)
-    : VCS_ICONS[item.kind];
-  return Icon ? <Icon className="size-4.5 text-foreground/80" aria-hidden /> : null;
 }
 
 function SourceControlItemMark({
@@ -525,6 +516,17 @@ export function SourceControlSettingsPanel() {
     serverEnvironment.updateSettings.permissionAtom(environmentId),
   );
   const hostSettingsPanel = (item: SourceControlProviderDiscoveryItem) => {
+    if (item.kind === "gerrit" && environmentId !== null) {
+      return (
+        <SettingsSearchTarget id={searchableSetting("gerrit-credentials").id}>
+          <GerritCredentialsSettings
+            key={`gerrit-${environmentId}`}
+            environmentId={environmentId}
+            onSaved={handleScan}
+          />
+        </SettingsSearchTarget>
+      );
+    }
     const definition = sourceControlClients.find(item.kind);
     if (!definition?.settings || environmentId === null) return undefined;
     const { credentials } = definition;
