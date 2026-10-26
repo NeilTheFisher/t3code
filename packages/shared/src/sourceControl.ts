@@ -1,4 +1,7 @@
-const SCP_SSH_REMOTE_PATTERN = /^[^-@/\\:\s][^/\\:\s]*@[^@:/]+:/;
+import type { RepositoryIdentity, SourceControlProviderInfo } from "@t3tools/contracts";
+import { SourceControlProviderKind } from "@t3tools/contracts";
+
+const SCP_SSH_REMOTE_PATTERN = /^[a-zA-Z0-9._-]+@([^:/]+):/;
 // Git reads `host:path` as SSH too, leaving the user to ssh config. A single letter is a Windows
 // drive and `::` names a remote helper.
 const USERLESS_SCP_SSH_REMOTE_PATTERN =

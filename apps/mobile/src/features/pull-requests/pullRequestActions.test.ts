@@ -1,4 +1,5 @@
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
+import { SourceControlProviderKind } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 import type { PullRequestActionSubject } from "@t3tools/client-runtime/pull-request-actions";
 import {
@@ -31,6 +32,7 @@ type Detail = PullRequestActionSubject;
 
 function detail(overrides: Partial<Detail> = {}): Detail {
   return {
+    provider: SourceControlProviderKind.make("github"),
     state: "open",
     isDraft: false,
     mergeability: "mergeable",
@@ -39,6 +41,7 @@ function detail(overrides: Partial<Detail> = {}): Detail {
       actions: ALL_PR_ACTIONS,
       mergeMethods: ["merge", "squash", "rebase"],
       updateMethods: ["merge", "rebase"],
+      deleteBranch: true,
     },
     viewerPermissions: { actions: ALL_PR_ACTIONS, updateMethods: ["merge"] },
     mergeCapabilities: { merge: true, squash: true, rebase: false },

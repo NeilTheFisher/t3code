@@ -63,6 +63,14 @@ export function mergeMethodKind(method: PullRequestMergeMethod | undefined) {
   return method === "fast-forward" ? "fastForward" : (method ?? "other");
 }
 
+/** The nouns the generic (non-Gerrit) change-request labels are written with. */
+const PULL_REQUEST_TERMINOLOGY: ChangeRequestTerminology = {
+  shortLabel: "PR",
+  shortLabelWithArticle: "a PR",
+  singular: "pull request",
+  plural: "pull requests",
+};
+
 export function pullRequestActionLabel(
   action: PullRequestAction,
   terminology: ChangeRequestTerminology,

@@ -432,6 +432,13 @@ export default defineConfig(({ command, mode }) => {
             untrackedEnv: ["GITHUB_ACTIONS", "GITHUB_STEP_SUMMARY"],
           },
         },
+        // A local tsbuildinfo is leftover build state, not a typecheck input.
+        typecheck: {
+          // WSL2 mirrored networking installs a seccomp user-notify filter, so
+          // fspy cannot add its own listener (EBUSY). Caching needs fspy.
+          command: "effect-tsgo tsrs --noEmit",
+          cache: false,
+        },
       },
     },
     assetsInclude: ["**/*.wasm"],

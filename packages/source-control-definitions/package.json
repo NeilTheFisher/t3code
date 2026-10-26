@@ -3,9 +3,11 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./registry": "./src/registry.ts"
+    "./registry": "./src/registry.ts",
+    "./gerrit": "./src/gerrit.ts"
   },
   "dependencies": {
+    "@t3tools/contracts": "workspace:*",
     "@t3tools/source-control-azure-devops": "workspace:*",
     "@t3tools/source-control-bitbucket": "workspace:*",
     "@t3tools/source-control-bitbucket-data-center": "workspace:*",
