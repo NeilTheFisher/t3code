@@ -14,7 +14,7 @@ import * as Layer from "effect/Layer";
 import * as Scope from "effect/Scope";
 
 import * as ServerSourceControlHost from "./ServerSourceControlHost.ts";
-import { sourceControlDefinitions } from "./sourceControlDefinitions.ts";
+import { gerritDriver, sourceControlDefinitions } from "./sourceControlDefinitions.ts";
 
 /** Every host's driver, built on first use. Everything that reads a host reads it here. */
 export class SourceControlDrivers extends Context.Service<
@@ -55,6 +55,7 @@ const DRIVERS: Readonly<Record<string, DriverImport>> = {
   forgejo: () => import("@t3tools/source-control-forgejo/server/driver"),
   bitbucket: () => import("@t3tools/source-control-bitbucket/server/driver"),
   "azure-devops": () => import("@t3tools/source-control-azure-devops/server/driver"),
+  gerrit: () => Promise.resolve({ driver: gerritDriver }),
 };
 
 /** Drivers offered only while their feature flag is on. */
