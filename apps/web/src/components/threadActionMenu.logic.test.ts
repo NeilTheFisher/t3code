@@ -3,15 +3,16 @@ import { describe, expect, it } from "vite-plus/test";
 import type { ContextMenuItem } from "@t3tools/contracts";
 
 import {
+  buildBulkMoveToWorkspaceMenuItem,
   buildSidebarThreadMenuItems,
   buildThreadActionMenuItems,
+  threadActionRequiresOperate,
   type ThreadActionMenuState,
 } from "./threadActionMenu.logic";
 
 const baseState: ThreadActionMenuState = {
   canOperate: true,
   branch: null,
-  projectFilter: null,
   workspaceMenu: null,
   isPinned: false,
   isSettled: false,
@@ -102,6 +103,7 @@ describe("buildThreadActionMenuItems", () => {
     expect(denied.filter((item) => !item.disabled).map((item) => item.id)).toEqual([
       "new-thread-on-branch",
       "mark-unread",
+      "copy-thread",
       "copy",
       "project-settings",
     ]);
@@ -124,6 +126,7 @@ describe("buildThreadActionMenuItems", () => {
     ).toEqual([
       "rename",
       "mark-unread",
+      "copy-thread",
       "copy",
       "project-settings",
       "export-markdown",
@@ -132,25 +135,53 @@ describe("buildThreadActionMenuItems", () => {
     ]);
   });
 
-  it("offers project filtering only for surfaces with a scoped thread list", () => {
-    expect(ids(baseState)).not.toContain("filter-by-project");
-    expect(
-      buildThreadActionMenuItems({
-        ...baseState,
-        projectFilter: { label: "Beta Project", isActive: false },
-      }).find((item) => item.id === "filter-by-project"),
-    ).toMatchObject({ label: "Filter by Beta Project", icon: "folder-tree" });
+  it("files threads into a workspace when the beta offers it", () => {
+    const menu = buildThreadActionMenuItems({
+      ...baseState,
+      workspaceMenu: {
+        workspaces: [
+          { id: "work", name: "Work" },
+          { id: "personal", name: "Personal" },
+        ],
+        assignedWorkspaceId: "personal",
+      },
+    });
+    const item = menu.find((candidate) => candidate.id === "move-to-workspace");
+    expect(item?.label).toBe("Move to workspace");
+    expect(item?.children?.map((child) => [child.id, child.label, child.checked])).toEqual([
+      ["move-to-workspace:work", "Work", false],
+      ["move-to-workspace:personal", "Personal", true],
+      ["move-to-workspace:none", "No workspace", false],
+    ]);
+    expect(threadActionRequiresOperate("move-to-workspace:work")).toBe(false);
   });
 
-  it("offers the way back to all projects once the list is scoped", () => {
-    const items = buildThreadActionMenuItems({
-      ...baseState,
-      projectFilter: { label: "Beta Project", isActive: true },
+  it("files a multi-selection into one workspace and checks only a unanimous destination", () => {
+    const workspaces = [
+      { id: "work", name: "Work" },
+      { id: "personal", name: "Personal" },
+    ];
+    const item = buildBulkMoveToWorkspaceMenuItem({
+      workspaces,
+      selectedCount: 2,
+      assignedWorkspaceIds: ["work", "work"],
     });
-    const filterIndex = items.findIndex((candidate) => candidate.id === "filter-by-project");
-    expect(items[filterIndex]).toMatchObject({ label: "Show all projects", icon: "folder-tree" });
-    expect(items[filterIndex - 1]?.id).toBe("mark-unread");
-    expect(items[filterIndex + 1]?.id).toBe("auto-settle");
+    expect(item?.label).toBe("Move to workspace (2)");
+    expect(item?.children.map((child) => [child.id, child.checked])).toEqual([
+      ["move-to-workspace:work", true],
+      ["move-to-workspace:personal", false],
+      ["move-to-workspace:none", false],
+    ]);
+
+    const mixed = buildBulkMoveToWorkspaceMenuItem({
+      workspaces,
+      selectedCount: 2,
+      assignedWorkspaceIds: ["work", null],
+    });
+    expect(mixed?.children.every((child) => !child.checked)).toBe(true);
+    expect(
+      buildBulkMoveToWorkspaceMenuItem({ workspaces, selectedCount: 0, assignedWorkspaceIds: [] }),
+    ).toBeNull();
   });
 
   it("includes branch items only for threads with a branch", () => {
