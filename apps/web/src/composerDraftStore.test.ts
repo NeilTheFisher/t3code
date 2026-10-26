@@ -36,6 +36,7 @@ import {
   type ServerProvider,
 } from "@t3tools/contracts";
 import { createModelSelection } from "@t3tools/shared/model";
+import { commitContextRecord } from "./lib/composerContextRecords";
 
 const CODEX_INSTANCE = ProviderInstanceId.make("codex");
 const CLAUDE_AGENT_INSTANCE = ProviderInstanceId.make("claudeAgent");
@@ -1725,6 +1726,95 @@ describe("composerDraftStore inline context references", () => {
     expect(draftFor(threadId, TEST_ENVIRONMENT_ID)?.prompt).toBe(`look ${reviewLink} `);
     store.removeReviewComment(threadRef, "rc-1");
     expect(draftFor(threadId, TEST_ENVIRONMENT_ID)?.prompt).toBe("look");
+  });
+
+  it("adds a commit chip with its inline reference and replaces it in place", () => {
+    const store = useComposerDraftStore.getState();
+    const commit = commitContextRecord({
+      sha: "0123456789abcdef0123456789abcdef01234567",
+      subject: "Add commit chips",
+      repositoryPath: "/work/repo",
+      threadIds: [],
+    });
+    store.setPrompt(threadRef, "look");
+    store.addCommitContext(threadRef, commit);
+    const added = draftFor(threadId, TEST_ENVIRONMENT_ID);
+    expect(added?.commitContexts).toEqual([commit]);
+    expect(added?.prompt).toContain("t3-context://v1/commit/");
+    expect(added?.prompt.startsWith("look ")).toBe(true);
+
+    store.addCommitContext(threadRef, { ...commit, subject: "Reworded" });
+    const replaced = draftFor(threadId, TEST_ENVIRONMENT_ID);
+    expect(replaced?.commitContexts).toHaveLength(1);
+    expect(replaced?.commitContexts?.[0]?.subject).toBe("Reworded");
+    expect(replaced?.prompt).toBe(added?.prompt);
+  });
+
+  it("keeps bulk-set review records and their inline references in sync", () => {
+    const store = useComposerDraftStore.getState();
+    store.setPrompt(threadRef, "Explain this pull request.");
+    store.setReviewComments(threadRef, [reviewComment]);
+
+    expect(draftFor(threadId, TEST_ENVIRONMENT_ID)?.prompt).toBe(
+      `Explain this pull request. ${reviewLink} `,
+    );
+    expect(draftFor(threadId, TEST_ENVIRONMENT_ID)?.reviewComments).toEqual([reviewComment]);
+
+    store.setReviewComments(threadRef, []);
+    expect(draftFor(threadId, TEST_ENVIRONMENT_ID)?.prompt).toBe("Explain this pull request.");
+    expect(draftFor(threadId, TEST_ENVIRONMENT_ID)?.reviewComments).toEqual([]);
+  });
+
+  it("hands new review comments to a registered caret handler instead of appending", () => {
+    const store = useComposerDraftStore.getState();
+    store.setPrompt(threadRef, "look");
+    const seen: string[] = [];
+    store.setContextInsertionHandler(threadRef, (references) => {
+      seen.push(...references.map((reference) => reference.contextId));
+      return true;
+    });
+    store.addReviewComment(threadRef, reviewComment);
+    expect(seen).toEqual(["review-comment_rc-1"]);
+    expect(draftFor(threadId, TEST_ENVIRONMENT_ID)?.prompt).toBe("look");
+    store.setContextInsertionHandler(threadRef, null);
+    store.addReviewComment(threadRef, { ...reviewComment, id: "rc-2" });
+    expect(draftFor(threadId, TEST_ENVIRONMENT_ID)?.prompt).toBe(
+      "look [b.ts L4](t3-context://v1/review-comment/review-comment_rc-2) ",
+    );
+  });
+
+  it("does not overwrite a prompt update made by the caret handler", () => {
+    const store = useComposerDraftStore.getState();
+    store.setPrompt(threadRef, "before after");
+    store.setContextInsertionHandler(threadRef, (references) => {
+      const reference = references[0];
+      if (!reference) return false;
+      useComposerDraftStore
+        .getState()
+        .setPrompt(
+          threadRef,
+          `before [${reference.label}](t3-context://v1/${reference.kind}/${reference.contextId}) after`,
+        );
+      return true;
+    });
+
+    store.addReviewComment(threadRef, reviewComment);
+
+    expect(draftFor(threadId, TEST_ENVIRONMENT_ID)?.prompt).toBe(`before ${reviewLink} after`);
+    expect(draftFor(threadId, TEST_ENVIRONMENT_ID)?.reviewComments).toEqual([reviewComment]);
+    store.setContextInsertionHandler(threadRef, null);
+  });
+
+  it("keeps links for retained context when clearing text and attachments", () => {
+    const store = useComposerDraftStore.getState();
+    store.addReviewComment(threadRef, reviewComment);
+    store.addPreviewAnnotation(threadRef, annotation);
+    store.clearComposerPromptAndImages(threadRef);
+    const draft = draftFor(threadId, TEST_ENVIRONMENT_ID);
+    expect(draft?.prompt).toContain(reviewLink);
+    expect(draft?.prompt).toContain(annotationLink);
+    expect(draft?.reviewComments).toEqual([reviewComment]);
+    expect(draft?.previewAnnotations).toEqual([annotation]);
   });
 });
 
