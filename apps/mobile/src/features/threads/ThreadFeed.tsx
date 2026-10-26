@@ -179,6 +179,7 @@ import {
   useState,
   useSyncExternalStore,
   useId,
+  type ComponentProps,
   type ComponentPropsWithRef,
   type Dispatch,
   type ReactNode,
@@ -272,6 +273,7 @@ import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSi
 import { useBarInset, useContentTopInset } from "../../components/ui/useBarInset";
 
 import { MessageTtsButton } from "./MessageTtsButton";
+import { seekToBlock, useThreadTtsNarration } from "./messageTtsPlayback";
 import { splitMarkdownBlocks } from "../../lib/spokenText";
 import { copyPromptLink } from "../prompt-links/prompt-link-actions";
 import {
@@ -1761,6 +1763,48 @@ function MarkdownDetailsFold(props: {
   );
 }
 
+/**
+ * Assistant message body. While the message is being narrated it is split into
+ * its top-level markdown blocks: the block under the playback head is
+ * highlighted and tapping any block seeks the narration to it. Otherwise it
+ * renders exactly as before through `AssistantMarkdownContent`.
+ */
+const NarratedAssistantBody = memo(function NarratedAssistantBody(
+  props: Omit<ComponentProps<typeof AssistantMarkdownContent>, "markdown"> & {
+    readonly markdown: string;
+    readonly blocks: ReadonlyArray<string>;
+    readonly isNarrating: boolean;
+    readonly activeBlock: number | null;
+  },
+) {
+  const { markdown, blocks, isNarrating, activeBlock, ...contentProps } = props;
+  if (!isNarrating) {
+    return <AssistantMarkdownContent markdown={markdown} {...contentProps} />;
+  }
+  return (
+    <View>
+      {blocks.map((block, index) => {
+        const active = index === activeBlock;
+        // Blocks are positional: the index is the block's identity in the message.
+        // Tapping a paragraph or list item seeks to it — no separate control.
+        // The wrapper adds no padding, so narration never shifts the layout; it
+        // only tints the block under the playback head.
+        return (
+          <Pressable
+            key={`narrate-block:${block}`}
+            accessibilityRole="button"
+            accessibilityLabel="Seek narration to this section"
+            onPress={() => seekToBlock(index)}
+            className={cn("-mx-2 rounded-md px-2", active && "bg-primary/10")}
+          >
+            <AssistantMarkdownContent markdown={block} {...contentProps} />
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+});
+
 function useMarkdownStyles(): MarkdownStyleSets {
   const { appearance, fontFamilies, monoFontFamily } = useAppearancePreferences();
   const nativeMarkdownTypography = resolveNativeMarkdownTypography(appearance.baseFontSize);
@@ -2232,6 +2276,8 @@ type AssistantMessageRowProps = {
   readonly formatMessageTime: (input: string) => string;
   readonly iconSubtleColor: string | ColorValue;
   readonly replyActionSize: { readonly button: number; readonly icon: number };
+  readonly narratingMessageId: string | null;
+  readonly activeBlock: number | null;
 };
 
 /**
@@ -2269,8 +2315,11 @@ const AssistantMessageRow = memo(function AssistantMessageRow(props: AssistantMe
     >
       {renderedText.trim().length > 0 ? (
         <MarkdownImageAvailableWidthContext value={props.markdownContentWidth}>
-          <AssistantMarkdownContent
+          <NarratedAssistantBody
             markdown={shownMarkdown}
+            blocks={splitMarkdownBlocks(shownMarkdown)}
+            isNarrating={props.narratingMessageId === message.id}
+            activeBlock={props.narratingMessageId === message.id ? props.activeBlock : null}
             environmentId={props.environmentId}
             citationSource={{ threadId: props.threadId, messageId: message.id }}
             onCiteAssistantText={props.onCiteAssistantText}
@@ -2387,6 +2436,10 @@ function renderFeedEntry(
     readonly runlessWorkActive: boolean;
     readonly compactionLabelsByEntryId: ReadonlyMap<string, { title: string; compacting: string }>;
     readonly locale: string;
+    /** Message being narrated in this thread, if any. */
+    readonly narratingMessageId: string | null;
+    /** Markdown block under the narration playback head, in that message. */
+    readonly activeBlock: number | null;
     readonly onCancelPendingWorkRowCopy: () => void;
     readonly onCopyWorkRow: (request: WorkRowCopyRequest) => void;
     readonly onToggleWorkGroup: (groupId: string, anchorKey: string) => void;
@@ -3229,6 +3282,8 @@ function renderFeedEntry(
         formatMessageTime={props.formatMessageTime}
         iconSubtleColor={iconSubtleColor}
         replyActionSize={props.replyActionSize}
+        narratingMessageId={props.narratingMessageId}
+        activeBlock={props.activeBlock}
       />
     );
   }
@@ -3766,6 +3821,23 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const [retainedMediaRowId, setRetainedMediaRowId] = useState<string | null>(null);
   const focused = useIsFocused();
   if (!focused && retainedMediaRowId !== null) setRetainedMediaRowId(null);
+  const onOpenTurnDiff = useCallback(
+    (checkpoint: ThreadCheckpointSummary) => {
+      setReviewSelectedSectionId(
+        scopedThreadKey(props.environmentId, props.threadId),
+        getReviewSectionIdForCheckpoint(checkpoint),
+      );
+      navigation.navigate("ThreadReview", {
+        environmentId: props.environmentId,
+        threadId: props.threadId,
+      });
+    },
+    [navigation, props.environmentId, props.threadId],
+  );
+  // State-only: re-renders the feed when the narration head crosses a block, not on every tick.
+  const narration = useThreadTtsNarration(props.threadId);
+  const narratingMessageId = narration?.messageId ?? null;
+  const narrationBlock = narration?.activeBlock ?? null;
   const { themeAppearance } = useAppearancePreferences();
   const copyFeedbackTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const workRowCopyRef = useRef<WorkRowCopyCoordinator | null>(null);
@@ -4625,6 +4697,8 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
     contentWidth,
     skills: props.skills,
     workflowOpening,
+    narratingMessageId,
+    narrationBlock,
   };
   const reportHeaderMaterialVisibility = (visible: boolean) => {
     if (headerMaterialVisibleRef.current === visible) {
@@ -5509,6 +5583,8 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
             runlessWorkActive,
             compactionLabelsByEntryId,
             locale,
+            narratingMessageId,
+            activeBlock: narrationBlock,
             onCancelPendingWorkRowCopy: cancelPendingWorkRowCopy,
             onCopyWorkRow,
             onToggleWorkGroup,
