@@ -827,6 +827,7 @@ const boxToolkitLayer = (thread: BoxThread, options?: BoxOptions) => {
             ...real,
             getById: (id) =>
               Effect.succeed(Option.fromNullishOr(projects.find((project) => project.id === id))),
+            listShells: () => Effect.succeed(projects),
             // More than a page, so finding the project with this repository pages.
             listPage: ({ cursor, limit }) =>
               Effect.succeed({
