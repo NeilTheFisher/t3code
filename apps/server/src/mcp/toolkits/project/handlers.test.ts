@@ -12,6 +12,7 @@ import {
   type Project as ProjectRecord,
   type ModelSelection,
   type ProjectScript,
+  type OrchestrationProjectShell,
   type RuntimeMode,
   type OrchestrationV2ThreadShell,
   ThreadId,
@@ -20,13 +21,12 @@ import {
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
-import { ChildProcessSpawner } from "effect/process";
-import * as TestClock from "effect/testing/TestClock";
 import * as Ref from "effect/Ref";
 import { applyServerSettingsPatch } from "@t3tools/shared/serverSettings";
 
@@ -226,10 +226,15 @@ const clientLaunchHarness = (input: {
             : Option.none(),
         ),
       workspaceScanDirectory: Effect.succeed,
+      listShells: () =>
+        Effect.succeed([
+          { id: projectId, title: "Client target" } as unknown as OrchestrationProjectShell,
+        ]),
     }),
     Layer.mock(PeerForwarding.PeerForwarding)({}),
     Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
       namedProjectsRoot: "/projects",
+      ensureScratchProject: Effect.succeed({ projectId }),
       isScratchProject: () => Effect.succeed(false),
     }),
     DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer)),
@@ -260,12 +265,14 @@ it.effect(
           readonly outputSchema?: { readonly type: "object" };
           readonly runtimeMode?: RuntimeMode;
           readonly targeted?: false;
+          readonly projectRef?: string;
           readonly overrideModel?: ModelSelection;
           readonly hostedAppUrl?: string;
           readonly refusedByCeiling?: true;
         },
       ) {
-        const { targeted, overrideModel, hostedAppUrl, refusedByCeiling, ...input } = params;
+        const { targeted, overrideModel, projectRef, hostedAppUrl, refusedByCeiling, ...input } =
+          params;
         const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
         const { projectId, modelSelection, dependencies } = clientLaunchHarness({
           runtimeModeCeiling,
@@ -283,7 +290,10 @@ it.effect(
           ),
         );
         const result = yield* toolkit
-          .handle("t3_thread_launch", targeted === false ? input : { ...input, projectId })
+          .handle(
+            "t3_thread_launch",
+            targeted === false ? input : { ...input, projectId: projectRef ?? projectId },
+          )
           .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
         return { result: result.at(-1)?.result, launched, projectId, modelSelection };
       });
@@ -360,7 +370,21 @@ it.effect(
         title: "Fix",
         targeted: false,
       });
-      expect(untargeted.result).toMatchObject({ code: "target_required" });
+      expect(untargeted.result).toMatchObject({ projectId: untargeted.projectId });
+      expect(untargeted.launched[0]?.projectId).toBe(untargeted.projectId);
+
+      const byTitle = yield* launchWith("full-access", "full-access", {
+        title: "Fix",
+        projectRef: "client target",
+      });
+      expect(byTitle.launched[0]?.projectId).toBe(byTitle.projectId);
+
+      const unknownProject = yield* launchWith("full-access", "full-access", {
+        title: "Fix",
+        projectRef: "nope",
+      });
+      expect(unknownProject.result).toMatchObject({ code: "invalid_request" });
+      expect(unknownProject.launched).toHaveLength(0);
 
       const overrideModel = {
         instanceId: ProviderInstanceId.make("codex"),
