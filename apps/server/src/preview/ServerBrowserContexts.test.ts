@@ -5,7 +5,11 @@ import { INCOGNITO_BROWSER_PROFILE_ID } from "@t3tools/contracts";
 import type { Browser, BrowserContext, BrowserType } from "playwright-core";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { ServerBrowserContexts } from "./ServerBrowserContexts.ts";
+import {
+  previewBrowserArgs,
+  previewRenderScale,
+  ServerBrowserContexts,
+} from "./ServerBrowserContexts.ts";
 
 const launches = {
   launch: vi.fn<BrowserType["launch"]>(),
@@ -113,6 +117,46 @@ describe("ServerBrowserContexts", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("closes a scratch context when creating its page fails", async () => {
+    const browser = makeBrowser();
+    launches.launch.mockResolvedValue(browser as unknown as Browser);
+    const pool = new ServerBrowserContexts(options());
+    const peer = await pool.contextFor("default", "peer");
+    const context = await browser.newContext();
+    const failure = new Error("newPage failed");
+    browser.created[1]!.newPage.mockRejectedValueOnce(failure);
+    browser.newContext.mockResolvedValueOnce(context);
+    try {
+      await expect(pool.scratchPage()).rejects.toBe(failure);
+      expect(context.close).toHaveBeenCalledOnce();
+      expect(browser.contexts()).toEqual([peer]);
+      expect(peer.close).not.toHaveBeenCalled();
+      expect(browser.close).not.toHaveBeenCalled();
+    } finally {
+      await pool.close();
+    }
+  });
+
+  it("launches software raster at scale 2 unless the operator opts out", () => {
+    expect(previewBrowserArgs({})).toEqual([
+      "--disable-gpu",
+      "--force-device-scale-factor=2",
+      "--disable-blink-features=AutomationControlled",
+    ]);
+    expect(previewRenderScale({})).toBe(2);
+  });
+
+  it("uses hardware raster at the requested scale when the operator opts in", () => {
+    const env = { T3CODE_SERVER_BROWSER_GPU: "1", T3CODE_SERVER_BROWSER_SCALE: "1" };
+    expect(previewBrowserArgs(env)).toEqual([
+      "--ignore-gpu-blocklist",
+      "--enable-gpu",
+      "--force-device-scale-factor=1",
+      "--disable-blink-features=AutomationControlled",
+    ]);
+    expect(previewRenderScale(env)).toBe(1);
   });
 
   it("lazily shares one browser across concurrent isolated sessions and reuses each context", async () => {
