@@ -714,6 +714,8 @@ export function buildThreadListV2Items(input: {
   readonly isListedSettled?: (thread: EnvironmentThreadShell) => boolean;
   /** Settled threads in scope that are not local (older settled threads not loaded). */
   readonly unloadedSettledCount?: number;
+  /** Null shows every workspace; otherwise only threads filed into the selected one. */
+  readonly workspaceFilter?: ((thread: EnvironmentThreadShell) => boolean) | null;
 }): ThreadListV2Layout {
   const now = input.now;
   const pending =
@@ -733,7 +735,8 @@ export function buildThreadListV2Items(input: {
   const projectFolders = input.projectFolders ?? null;
   const workingShelfEnabled = input.workingShelfEnabled === true && projectFolders === null;
   const partition = partitionThreadList({
-    threads: input.threads,
+    threads:
+      input.workspaceFilter == null ? input.threads : input.threads.filter(input.workspaceFilter),
     now,
     environmentId: input.environmentId,
     scopedProjectKeys,
