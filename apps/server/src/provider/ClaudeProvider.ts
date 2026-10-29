@@ -68,10 +68,7 @@ import {
   SkillOverrides,
 } from "./Drivers/ClaudeSkills.ts";
 import type { ProviderWorkspaceSnapshot } from "@t3tools/provider-core/server/driver";
-import {
-  makeUnavailableUsageLimits,
-  parseClaudeUsageLimitsJson,
-} from "@t3tools/provider-core/server/usageLimits";
+import { makeUnavailableUsageLimits } from "@t3tools/provider-core/server/usageLimits";
 import {
   type ClaudeScopedLimitNames,
   claudeUsageResponseToLimits,
@@ -828,6 +825,7 @@ export const probeClaudeWorkspaceSnapshot = Effect.fn("probeClaudeWorkspaceSnaps
   };
 });
 
+<<<<<<< HEAD
 const missingClaudeBinary = "Error: claude native binary not installed.";
 
 const isExecFormatError = (cause: unknown) =>
@@ -882,6 +880,8 @@ export const probeClaudeUsageLimits = Effect.fn("probeClaudeUsageLimits")(functi
   );
 });
 
+=======
+>>>>>>> a8b4d204f4 (chore(fork): drop unused files and exports)
 export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(function* (
   claudeSettings: ClaudeSettings,
   resolveCapabilities?: (

@@ -95,8 +95,8 @@ const decodeRawStats = Schema.decodeUnknownResult(RawStatsSchema);
 /** The scan key Gerrit writes for a file that only carries the commit message. */
 const COMMIT_MESSAGE_FILE = "/COMMIT_MSG";
 
-type RawPatchSet = Schema.Schema.Type<typeof RawPatchSetSchema>;
-export type GerritQueryChange = Schema.Schema.Type<typeof RawChangeSchema>;
+type RawPatchSet = typeof RawPatchSetSchema.Type;
+export type GerritQueryChange = typeof RawChangeSchema.Type;
 
 export interface GerritChangePage {
   readonly changes: ReadonlyArray<GerritQueryChange>;
@@ -221,16 +221,12 @@ export function gerritEpochToIso(seconds: number | null | undefined): string | n
   return DateTime.formatIso(DateTime.makeUnsafe(seconds * 1000)).replace(/\.\d{3}Z$/u, "Z");
 }
 
-function accountLogin(
-  account: Schema.Schema.Type<typeof RawAccountSchema> | null | undefined,
-): string | null {
+function accountLogin(account: typeof RawAccountSchema.Type | null | undefined): string | null {
   return account?.username ?? account?.email ?? account?.name ?? null;
 }
 
 /** An account with a name to show and, because the login falls back to it, one to compare. */
-function actor(
-  account: Schema.Schema.Type<typeof RawAccountSchema> | null | undefined,
-): GerritActor | null {
+function actor(account: typeof RawAccountSchema.Type | null | undefined): GerritActor | null {
   const login = accountLogin(account)?.trim();
   if (account == null || login === undefined || login.length === 0) return null;
   return { login, name: account.name ?? null };
@@ -251,7 +247,7 @@ export function currentPatchSet(record: GerritQueryChange): RawPatchSet | null {
 
 /** Whether Gerrit would let this change be submitted right now: Code-Review +2 with no
  *  blocking vote, and Verified (when the project uses it) at +1 with no negative vote. */
-export function gerritChangeIsSubmittable(record: GerritQueryChange): boolean {
+function gerritChangeIsSubmittable(record: GerritQueryChange): boolean {
   const patchSet = currentPatchSet(record);
   const approvals = patchSet?.approvals ?? [];
   let codeReviewMax = Number.NEGATIVE_INFINITY;
@@ -321,9 +317,7 @@ export function gerritChangeFromRecord(
   };
 }
 
-function realFiles(
-  patchSet: RawPatchSet | null,
-): ReadonlyArray<Schema.Schema.Type<typeof RawFileSchema>> {
+function realFiles(patchSet: RawPatchSet | null): ReadonlyArray<typeof RawFileSchema.Type> {
   return (patchSet?.files ?? []).filter((file) => file.file !== COMMIT_MESSAGE_FILE);
 }
 
@@ -360,8 +354,7 @@ export function gerritDetailFromRecord(
 
 function commentEntries(record: GerritQueryChange): Array<GerritCommentEntry> {
   const entries: Array<GerritCommentEntry> = [];
-  const pathOf = (comment: Schema.Schema.Type<typeof RawCommentSchema>) =>
-    comment.path ?? comment.file ?? null;
+  const pathOf = (comment: typeof RawCommentSchema.Type) => comment.path ?? comment.file ?? null;
   (record.comments ?? []).forEach((comment, index) => {
     const createdAt = gerritEpochToIso(comment.timestamp);
     if (createdAt === null) return;

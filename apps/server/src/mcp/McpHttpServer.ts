@@ -1729,7 +1729,7 @@ export const layerPullRequestsToolkit = servedToolkitRegistration(
 ).pipe(Layer.provide(PullRequestWatchService.layer));
 
 const layerIssuesToolkit = servedToolkitRegistration(IssuesToolkit, IssuesHandlers.layer);
-export const layerSpeakToolkit = servedToolkitRegistration(SpeakToolkit, SpeakHandlers.layer);
+const layerSpeakToolkit = servedToolkitRegistration(SpeakToolkit, SpeakHandlers.layer);
 
 const layerDeviceStandardToolkitRegistration = servedToolkitRegistration(
   DeviceStandardToolkit,

@@ -4,7 +4,7 @@ import { mSource, getLocale, msg } from "gt-react";
 import { DEFAULT_LOCALE } from "./i18n/locales";
 import type { MessageResolver } from "./i18n/messages";
 
-export function getTimestampFormatOptions(
+function getTimestampFormatOptions(
   timestampFormat: TimestampFormat,
   includeSeconds: boolean,
 ): Intl.DateTimeFormatOptions {
