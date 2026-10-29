@@ -1,13 +1,18 @@
 import { uuidv4 } from "../../lib/uuid";
 import { use } from "react";
 import { NativePrimaryColumnContext } from "../../native/v5-workspace-context";
+import * as Arr from "effect/Array";
+import * as Order from "effect/Order";
 import { useNavigation } from "@react-navigation/native";
 import { useMemo, useState } from "react";
 import { Platform } from "react-native";
 import { useGT, useMessages } from "gt-react-native";
 
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
+import {
+  pickableProjectGroups,
+  resolveScratchProjectScopeKey,
+} from "@t3tools/client-runtime/state/project-grouping";
 import {
   enterThreadSelection,
   exitThreadSelection,
@@ -18,6 +23,7 @@ import { useThreadSearchHistory } from "./useThreadSearchHistory";
 
 import { useProjects } from "../../state/entities";
 import {
+  environmentThreadShells,
   searchThreadShellsAtom,
   steadyNavigationThreadShellsAtom,
   useThreadListOnScreen,
@@ -30,16 +36,12 @@ import {
 } from "../layout/AdaptiveWorkspaceLayout";
 import { HomeScreen } from "./HomeScreen";
 import { useHomeListOptions } from "./home-list-options";
-import {
-  runWhenHomeCovered,
-  useAtomValueWhileVisible,
-  useHomeRouteVisible,
-} from "./home-route-visibility";
-import {
-  buildHomeProjectScopes,
-  resolveHomeProjectFilterScope,
-  sortHomeProjectScopes,
-} from "./homeThreadList";
+import { UNSORTED_WORKSPACE_FILTER } from "./home-list-filter-menu";
+import { useHomeWorkspaces } from "./useHomeWorkspaces";
+import { HomeWorkspaceRoot } from "./HomeWorkspaceContext";
+import { threadWorkspaceIdForThread } from "../../state/threadWorkspaces";
+import { useAtomValueWhileVisible, useHomeRouteVisible } from "./home-route-visibility";
+import { buildHomeProjectScopes } from "./homeThreadList";
 import { usePendingTaskListActions } from "./usePendingTaskListActions";
 import { useThreadListActions } from "./useThreadListActions";
 import {
@@ -51,7 +53,7 @@ import { useSelectWorkspaceTab } from "../layout/workspace/useSelectWorkspaceTab
 import { useSelectWorkspaceDetail } from "../layout/workspace/useSelectWorkspaceDetail";
 import { WorkspaceListEmptyDetail } from "../layout/workspace/WorkspaceListEmptyDetail";
 import { WorkspaceListHeader } from "../layout/workspace/WorkspaceListHeader";
-import { buildHomeListFilterMenuItems, homeListFilterEnvironments } from "./home-list-filter-menu";
+import { buildHomeListFilterMenuItems } from "./home-list-filter-menu";
 
 export function HomeRouteScreen() {
   const gt = useGT();
@@ -101,7 +103,12 @@ export function HomeRouteScreen() {
     selectDetail({ name: "Thread", params });
   };
   const handleSelectThread = (thread: EnvironmentThreadShell) =>
-    selectThreadRoute({ environmentId: String(thread.environmentId), threadId: String(thread.id) });
+    selectDetail({
+      name: "Thread",
+      params: { environmentId: String(thread.environmentId), threadId: String(thread.id) },
+    });
+  const selectThreadRoute = (params: ReactNavigation.RootParamList["Thread"]) =>
+    selectDetail({ name: "Thread", params });
   const handleNewThreadOnBranch = (thread: EnvironmentThreadShell) => {
     selectThreadRoute({
       draft: {
@@ -117,6 +124,7 @@ export function HomeRouteScreen() {
   const threadListActions = useThreadListActions();
   const {
     archiveThread,
+    fileThreadInWorkspace,
     confirmDeleteThread,
     settleThread,
     snoozeThread,
@@ -132,43 +140,77 @@ export function HomeRouteScreen() {
   const pendingTasks = usePendingNewTasks();
   const { openPendingTask, confirmDeletePendingTask } =
     usePendingTaskListActions(selectThreadRoute);
-  const environments = homeListFilterEnvironments(workspaceEnvironments);
+  const connectionStateByEnvironmentId = new Map(
+    workspaceEnvironments.map(
+      (environment) => [environment.environmentId, environment.connectionState] as const,
+    ),
+  );
+  const environments = Arr.sort(
+    Object.values(savedConnectionsById).map((connection) => ({
+      environmentId: connection.environmentId,
+      label: connection.environmentLabel,
+      connectionState: connectionStateByEnvironmentId.get(connection.environmentId) ?? "available",
+    })),
+    Order.mapInput(Order.String, (environment: { readonly label: string }) => environment.label),
+  );
   const availableEnvironmentIds = useMemo(
     () => new Set(environments.map((environment) => environment.environmentId)),
     [environments],
+  );
+  const { workspaces, byEnvironment: workspaceSettingsByEnvironment } = useHomeWorkspaces();
+  const availableWorkspaceIds = useMemo(
+    () =>
+      new Set(
+        workspaces.length > 0
+          ? [...workspaces.map((workspace) => workspace.id), UNSORTED_WORKSPACE_FILTER]
+          : [],
+      ),
+    [workspaces],
   );
   const {
     options: listOptions,
     setSelectedEnvironmentId,
     setSelectedProjectKey,
-  } = useHomeListOptions(availableEnvironmentIds);
+    setSelectedWorkspaceId,
+  } = useHomeListOptions(availableEnvironmentIds, availableWorkspaceIds);
+  const selectedWorkspaceId = listOptions.selectedWorkspaceId;
+  // A thread is in the selected workspace when its environment's settings file it
+  // there, including the project default an unassigned thread inherits.
+  const workspaceFilter = useMemo(() => {
+    if (selectedWorkspaceId === null) return null;
+    return (thread: EnvironmentThreadShell) => {
+      const settings = workspaceSettingsByEnvironment.get(thread.environmentId);
+      const assigned =
+        settings === undefined ? null : threadWorkspaceIdForThread(thread, settings);
+      return selectedWorkspaceId === UNSORTED_WORKSPACE_FILTER
+        ? assigned === null
+        : assigned === selectedWorkspaceId;
+    };
+  }, [selectedWorkspaceId, workspaceSettingsByEnvironment]);
   const selectedEnvironmentId = listOptions.selectedEnvironmentId;
-  const projectScopes = useMemo(
-    () =>
-      buildHomeProjectScopes(
-        {
-          projects,
-          environmentId: selectedEnvironmentId,
-          projectGroupingMode: listOptions.projectGroupingMode,
-        },
-        m,
-      ),
-    [listOptions.projectGroupingMode, projects, selectedEnvironmentId, m],
+  // A legacy per-environment scratch key resolves here on every render; the stored
+  // value is only rewritten when the user picks a filter.
+  const resolvedProjectKey = resolveScratchProjectScopeKey(
+    listOptions.selectedProjectKey,
+    projects,
+    {
+      sidebarProjectGroupingMode: listOptions.projectGroupingMode,
+      sidebarProjectGroupingOverrides: {},
+    },
   );
   const projectFilterOptions = useMemo(
     () =>
       pickableProjectGroups(
-        sortHomeProjectScopes({
-          scopes: projectScopes,
-          threads,
-          pendingTasks: [],
-          projectSortOrder: "updated_at",
+        buildHomeProjectScopes({
+          projects,
+          environmentId: selectedEnvironmentId,
+          projectGroupingMode: listOptions.projectGroupingMode,
         }),
       ).map((scope) => ({
         key: scope.key,
         label: scope.title,
       })),
-    [projectScopes, threads],
+    [listOptions.projectGroupingMode, projects, selectedEnvironmentId],
   );
   const selectedProjectKey =
     resolveHomeProjectFilterScope(projectScopes, projects, listOptions)?.key ?? null;
@@ -206,15 +248,21 @@ export function HomeRouteScreen() {
           accessibilityLabel: gt`Search threads`,
         }}
         filter={{
-          customized: selectedEnvironmentId !== null || selectedProjectKey !== null,
+          customized:
+            selectedEnvironmentId !== null ||
+            selectedProjectKey !== null ||
+            selectedWorkspaceId !== null,
           items: buildHomeListFilterMenuItems(
             {
               environments,
               projects: projectFilterOptions,
+              workspaces,
               selectedEnvironmentId,
               selectedProjectKey,
+              selectedWorkspaceId,
               onEnvironmentChange: setSelectedEnvironmentId,
               onProjectChange: setSelectedProjectKey,
+              onWorkspaceChange: setSelectedWorkspaceId,
               ...(hasSelectableThreads && !effectiveSelection.active
                 ? { onSelectThreads: () => setSelection(enterThreadSelection()) }
                 : {}),
@@ -224,10 +272,16 @@ export function HomeRouteScreen() {
         }}
       />
 
+      <HomeWorkspaceRoot onFileThreadInWorkspace={fileThreadInWorkspace}>
       <HomeScreen
         bulkActions={threadListActions}
         catalogState={catalogState}
         environments={environments}
+        workspaces={workspaces}
+        selectedWorkspaceId={selectedWorkspaceId}
+        onWorkspaceChange={setSelectedWorkspaceId}
+        workspaceFilter={workspaceFilter}
+        savedConnectionsById={savedConnectionsById}
         onAddConnection={() => openSettings(navigation, "SettingsEnvironmentNew")}
         onArchiveThread={archiveThread}
         onDeleteThread={confirmDeleteThread}
@@ -274,6 +328,7 @@ export function HomeRouteScreen() {
         threads={threads}
         visible={visible}
       />
+      </HomeWorkspaceRoot>
     </>
   );
 }
