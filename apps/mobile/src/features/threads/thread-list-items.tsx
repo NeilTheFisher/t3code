@@ -126,6 +126,7 @@ import {
 } from "../../state/thread-pr-presentation";
 import { useThreadPr } from "../../state/use-thread-pr";
 import { useSwipeRowDormant } from "../home/swipe-row-activation";
+import { useThreadWorkspaceMenu } from "../home/HomeWorkspaceContext";
 import { ThreadSwipeable, type ThreadSwipeAccessibility } from "../home/thread-swipe-actions";
 import { buildThreadTitleRegenerationMenuItems } from "./thread-title-regeneration-menu";
 import { useCanMoveThreadWorkspace } from "./useThreadWorkspace";
@@ -413,7 +414,37 @@ const CARD_MENU_ACTIONS: UnresolvedMenuAction[] = [
   },
 ];
 
-const SLIM_MENU_ACTIONS: UnresolvedMenuAction[] = [
+type ThreadWorkspaceMenu = NonNullable<ReturnType<typeof useThreadWorkspaceMenu>>;
+
+/** The row's move action; null menu means the environment has no workspaces to move to. */
+function buildWorkspaceMenuActions(menu: ThreadWorkspaceMenu | null): MenuAction[] {
+  if (menu === null) return [];
+  return [
+    {
+      id: "move-to-workspace",
+      title: "Move to workspace",
+      image: "folder",
+      subactions: [
+        {
+          id: "move-to-workspace:none",
+          title: "Unsorted",
+          image: "tray",
+          state: menu.assignedWorkspaceId === null ? ("on" as const) : ("off" as const),
+        },
+        ...menu.workspaces.map((workspace) => ({
+          id: `move-to-workspace:${workspace.id}`,
+          title: workspace.name,
+          state:
+            menu.assignedWorkspaceId === workspace.id
+              ? ("on" as const)
+              : ("off" as const),
+        })),
+      ],
+    },
+  ];
+}
+
+const SLIM_MENU_ACTIONS: MenuAction[] = [
   {
     id: "unsettle",
     title: msg({ context: "verb, thread action" })`Un-settle`,
@@ -1243,6 +1274,7 @@ export const ThreadListPendingRow = memo(function ThreadListPendingRow(props: {
   readonly projectDisplayName: string | null;
   /** Projects whose icons the row tries, in order, when its own checkout has none. */
   readonly projectIconFallbacks: ReadonlyArray<EnvironmentProject> | undefined;
+  readonly projectTitle?: string;
   readonly environmentLabel: string | null;
   readonly environmentMachine?: EnvironmentMachineKind;
   readonly pane?: "screen" | "sidebar";
@@ -1288,6 +1320,7 @@ export const ThreadListPendingRow = memo(function ThreadListPendingRow(props: {
     }),
     [deleteLabel, gt, handleDelete, isDraft, pendingTask.title],
   );
+  const projectTitle = props.projectTitle ?? props.project?.title ?? pendingTask.projectTitle ?? "";
   const projectCwd = props.project?.workspaceRoot || null;
   // Drafts only; the reads are shared per-project atoms, and queued rows skip them.
   const projectDefaults = useNewTaskProjectDefaults(isDraft ? props.project : null);
@@ -1328,6 +1361,7 @@ export const ThreadListPendingRow = memo(function ThreadListPendingRow(props: {
     project: props.project,
     projectDisplayName: props.projectDisplayName,
     projectIconFallbacks: props.projectIconFallbacks,
+    projectTitle,
     branch: branch ?? null,
     isWorktree: false,
     issues: undefined,
@@ -1789,6 +1823,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   );
   const handleMoveUp = useCallback(() => onMoveThread?.(thread, "up"), [onMoveThread, thread]);
   const handleMoveDown = useCallback(() => onMoveThread?.(thread, "down"), [onMoveThread, thread]);
+  const workspaceMenu = useThreadWorkspaceMenu(thread);
   const handleArchive = useCallback(() => onArchiveThread(thread), [onArchiveThread, thread]);
 
   const canUnsettle = variant === "slim";
@@ -2213,6 +2248,11 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         });
       }
       if (nativeEvent.event === "delete") handleDelete();
+      if (nativeEvent.event.startsWith("move-to-workspace:")) {
+        const workspaceId = nativeEvent.event.slice("move-to-workspace:".length);
+        workspaceMenu?.onFile(workspaceId === "none" ? null : workspaceId);
+        return;
+      }
       if (nativeEvent.event === "snooze:custom") {
         setCustomSnoozeOpen(true);
         return;
@@ -2240,6 +2280,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       onStartMultiSelect,
       thread,
       navigation,
+      workspaceMenu,
       handleArchive,
       handleDelete,
       handleRegenerateTitle,
@@ -2249,11 +2290,11 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       handlePin,
       handleSettle,
       handleSnooze,
+      markThreadUnread,
       handleSetAutoSettle,
       handleUnpin,
       handleUnsettle,
       handleUnsnooze,
-      markThreadUnread,
       setCustomSnoozeOpen,
       snoozePresets,
       props.snoozePresets,
@@ -2968,6 +3009,7 @@ export interface ThreadRowItemContent {
     | null;
   readonly projectDisplayName: string | null;
   readonly projectIconFallbacks?: ComponentProps<typeof ProjectFavicon>["fallbackProjects"];
+  readonly projectTitle?: string;
   readonly branch: string | null;
   readonly isWorktree?: boolean;
   readonly issues: ReadonlyArray<{ readonly displayKey: string }> | undefined;
@@ -3051,7 +3093,7 @@ export function threadRowItemNode(
           faviconPath={project.faviconPath}
           projectIcon={project.projectIcon}
           size={metrics.projectIconSize}
-          projectTitle={project.title}
+          projectTitle={content.projectTitle ?? project.title}
           workspaceRoot={project.workspaceRoot}
           fallbackProjects={content.projectIconFallbacks ?? []}
         />

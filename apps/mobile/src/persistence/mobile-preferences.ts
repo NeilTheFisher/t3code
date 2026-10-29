@@ -63,6 +63,7 @@ const isReviewPromptHistory = Schema.is(ReviewPromptHistory);
 const ThreadListFilters = Schema.Struct({
   environmentId: Schema.NullOr(EnvironmentId),
   projectKey: Schema.NullOr(Schema.String),
+  workspaceId: Schema.optional(Schema.NullOr(Schema.String)),
 });
 export type ThreadListFilters = typeof ThreadListFilters.Type;
 
