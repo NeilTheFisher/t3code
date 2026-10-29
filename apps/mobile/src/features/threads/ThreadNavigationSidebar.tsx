@@ -35,7 +35,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { useBarInset } from "../../components/ui/useBarInset";
 import { scopedProjectKey, scopedThreadKey } from "../../lib/scopedEntities";
-import { useProjects } from "../../state/entities";
+import { useProjects, useNavigationThreadShells } from "../../state/entities";
 import {
   searchThreadShellsAtom,
   steadyNavigationThreadShellsAtom,
@@ -69,6 +69,7 @@ import { useAtomValueWhileVisible } from "../home/home-route-visibility";
 import {
   buildHomeListFilterMenuItems,
   homeListFilterEnvironments,
+  UNSORTED_WORKSPACE_FILTER,
 } from "../home/home-list-filter-menu";
 import {
   buildHomeProjectScopes,
@@ -76,6 +77,9 @@ import {
   resolveHomeProjectFilterScope,
   sortHomeProjectScopes,
 } from "../home/homeThreadList";
+import { useHomeWorkspaces } from "../home/useHomeWorkspaces";
+import { HomeWorkspaceRoot } from "../home/HomeWorkspaceContext";
+import { threadWorkspaceIdForThread } from "../../state/threadWorkspaces";
 import { SwipeableScrollGateProvider, useSwipeableScrollGate } from "../home/thread-swipe-actions";
 import { usePendingTaskListActions } from "../home/usePendingTaskListActions";
 import { useThreadListActions } from "../home/useThreadListActions";
@@ -204,6 +208,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     moveThread,
     renameThread,
     regenerateThreadTitle,
+    fileThreadInWorkspace,
   } = threadListActions;
   const [selection, setSelection] = useState<ThreadSelectionState>(IDLE_THREAD_SELECTION);
   const pendingTasks = usePendingNewTasks();
@@ -222,8 +227,30 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const availableEnvironmentIds = new Set(
     environments.map((environment) => environment.environmentId),
   );
-  const { options, setSelectedEnvironmentId, setSelectedProjectKey } =
-    useHomeListOptions(availableEnvironmentIds);
+  const { workspaces, byEnvironment: workspaceSettingsByEnvironment } = useHomeWorkspaces();
+  const availableWorkspaceIds = useMemo(
+    () =>
+      new Set(
+        workspaces.length > 0
+          ? [...workspaces.map((workspace) => workspace.id), UNSORTED_WORKSPACE_FILTER]
+          : [],
+      ),
+    [workspaces],
+  );
+  const { options, setSelectedEnvironmentId, setSelectedProjectKey, setSelectedWorkspaceId } =
+    useHomeListOptions(availableEnvironmentIds, availableWorkspaceIds);
+  const selectedWorkspaceId = options.selectedWorkspaceId;
+  const workspaceVisibleThreads = useMemo(() => {
+    if (selectedWorkspaceId === null) return launchingThreads;
+    return launchingThreads.filter((thread) => {
+      const settings = workspaceSettingsByEnvironment.get(thread.environmentId);
+      const assigned =
+        settings === undefined ? null : threadWorkspaceIdForThread(thread, settings);
+      return selectedWorkspaceId === UNSORTED_WORKSPACE_FILTER
+        ? assigned === null
+        : assigned === selectedWorkspaceId;
+    });
+  }, [launchingThreads, selectedWorkspaceId, workspaceSettingsByEnvironment]);
   const searchEnvironmentIds =
     options.selectedEnvironmentId === null
       ? workspaceEnvironments
@@ -376,7 +403,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     olderSettledShelf,
     olderSettledFailed,
   } = useThreadList({
-    threads: launchingThreads,
+    threads: workspaceVisibleThreads,
     pendingTasks,
     environmentId: options.selectedEnvironmentId,
     projectRefs: selectedProjectScope === null ? null : selectedProjectScope.projectRefs,
@@ -572,6 +599,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             }
             project={projectByKey.get(pendingScopeKey) ?? null}
             projectIconFallbacks={projectIconFallbacksByKey.get(pendingScopeKey)}
+            projectTitle={projectTitleByProjectKey.get(pendingScopeKey)}
             environmentLabel={
               environmentLabelsById.size > 1
                 ? (environmentLabelsById.get(item.pendingTask.environmentId) ?? null)
@@ -769,18 +797,24 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
         accessibilityLabel: gt`Search threads`,
       }}
       filter={{
-        customized: options.selectedEnvironmentId !== null || selectedProjectKey !== null,
+        customized:
+          options.selectedEnvironmentId !== null ||
+          selectedProjectKey !== null ||
+          selectedWorkspaceId !== null,
         items: buildHomeListFilterMenuItems(
           {
             environments,
             projects: projectFilterOptions,
+            workspaces,
             selectedEnvironmentId: options.selectedEnvironmentId,
             selectedProjectKey,
+            selectedWorkspaceId,
             onEnvironmentChange: setSelectedEnvironmentId,
             onProjectChange: setSelectedProjectKey,
-            ...(visibleThreads.length > 0 && !selectionMode
+            ...(workspaceVisibleThreads.length > 0 && !selectionMode
               ? { onSelectThreads: () => startSelection() }
               : {}),
+            onWorkspaceChange: setSelectedWorkspaceId,
           },
           messages,
         ),
@@ -848,6 +882,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
 
   if (Platform.OS === "ios") {
     return (
+      <HomeWorkspaceRoot onFileThreadInWorkspace={fileThreadInWorkspace}>
       <>
         {header}
         <View ref={bindContainer} className="flex-1">
@@ -900,11 +935,13 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
           />
         </View>
       </>
+      </HomeWorkspaceRoot>
     );
   }
 
   // Android: the bar floats below the list.
   return (
+    <HomeWorkspaceRoot onFileThreadInWorkspace={fileThreadInWorkspace}>
     <View testID="thread-navigation-sidebar" className="flex-1 bg-header">
       <View
         ref={bindContainer}
@@ -966,6 +1003,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
         selectionBar={selectionBar}
       />
     </View>
+    </HomeWorkspaceRoot>
   );
 }
 
