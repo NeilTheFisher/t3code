@@ -1,4 +1,9 @@
-import { DEFAULT_READ_ALOUD_SETTINGS, EnvironmentId, ThreadId } from "@t3tools/contracts";
+import {
+  DEFAULT_READ_ALOUD_SETTINGS,
+  EnvironmentId,
+  MessageId,
+  ThreadId,
+} from "@t3tools/contracts";
 import { splitMarkdown } from "@t3tools/shared/markdownChunks";
 import { readAloudText } from "@t3tools/shared/read-aloud";
 import { AsyncResult } from "effect/reactivity";
@@ -10,6 +15,7 @@ import { userEvent } from "vite-plus/test/browser";
 import { act, render } from "../../test/render";
 import "../index.css";
 
+import { useAudioPlayerStore } from "../audioPlayerStore";
 import { filesystemEnvironment } from "../state/filesystem";
 import { hostRightPanel, useRightPanelStore } from "../rightPanelStore";
 import { setMarkdownTaskChecked } from "@t3tools/shared/markdownTaskEdits";
@@ -1913,4 +1919,122 @@ it("follows a link to a heading in a separate reply in the same pop-out", async 
   doc.querySelector("a")!.click();
   expect(popoutScroll).toHaveBeenCalledOnce();
   expect(mainScroll).not.toHaveBeenCalled();
+});
+
+const ttsHighlight = vi.hoisted(() => ({
+  cues: [] as string[],
+  seek: vi.fn<(index: number) => void>(),
+  play: vi.fn<(...args: unknown[]) => Promise<void>>(async () => {}),
+  sync: vi.fn<(id: string, text: string) => void>(),
+  complete: vi.fn<(id: string) => void>(),
+}));
+vi.mock(import("~/hooks/useTtsPlayer"), () => ({
+  canSeekToParagraph: () => true,
+  getActiveParagraphCues: () => ttsHighlight.cues,
+  paragraphCuesFor: () => ttsHighlight.cues,
+  seekToParagraph: (index: number) => ttsHighlight.seek(index),
+  syncPlaybackText: (id: string, text: string) => ttsHighlight.sync(id, text),
+  completePlaybackText: (id: string) => ttsHighlight.complete(id),
+  useTtsPlayer: () => ({ play: ttsHighlight.play, stop: () => {} }),
+  // The spoken queue imports these; it loads through the click handler.
+  startPlayback: async () => {},
+  stopPlayback: () => {},
+}));
+
+describe("ChatMarkdown TTS paragraph highlight", () => {
+  it("marks the speaking paragraph and seeks to a clicked one", async () => {
+    setup();
+    const messageId = MessageId.make("msg-tts");
+    ttsHighlight.cues = ["first paragraph", "second paragraph"];
+    ttsHighlight.seek.mockReset();
+    useAudioPlayerStore.setState({
+      status: "playing",
+      playingMessageId: messageId,
+      activeParagraph: 1,
+    });
+    onTestFinished(() => {
+      useAudioPlayerStore.getState().setIdle();
+      ttsHighlight.seek.mockReset();
+    });
+
+    await using screen = await renderText("First paragraph.\n\nSecond paragraph.", {
+      ttsMessageId: messageId,
+    });
+    const blocks = [...screen.container.querySelectorAll<HTMLElement>(".chat-markdown p")];
+    expect(blocks).toHaveLength(2);
+    await vi.waitFor(() =>
+      expect(blocks[1]!.classList.contains("tts-active-paragraph")).toBe(true),
+    );
+    expect(blocks[0]!.classList.contains("tts-active-paragraph")).toBe(false);
+
+    await act(() => {
+      blocks[1]!.click();
+    });
+    expect(ttsHighlight.seek).toHaveBeenCalledWith(1);
+  });
+
+  it("highlights and seeks a list item whose code path renders as a file chip", async () => {
+    setup();
+    const messageId = MessageId.make("msg-tts-chip");
+    ttsHighlight.cues = [
+      "what it is minimally",
+      "apps/web/src/lib/ttsServerUrl.ts (new, 17 lines) — empty tts.serverUrl resolves",
+    ];
+    ttsHighlight.seek.mockReset();
+    useAudioPlayerStore.setState({
+      status: "playing",
+      playingMessageId: messageId,
+      activeParagraph: 1,
+    });
+    onTestFinished(() => {
+      useAudioPlayerStore.getState().setIdle();
+      ttsHighlight.seek.mockReset();
+    });
+
+    await using screen = await renderText(
+      "What it is, minimally:\n\n- `apps/web/src/lib/ttsServerUrl.ts` (new, 17 lines) — empty `tts.serverUrl` resolves.",
+      { cwd: "/home/example/repo", ttsMessageId: messageId },
+    );
+    const item = screen.container.querySelector<HTMLElement>(".chat-markdown li");
+    expect(item).not.toBeNull();
+    await vi.waitFor(() => expect(item!.classList.contains("tts-active-paragraph")).toBe(true));
+
+    await act(() => {
+      item!.click();
+    });
+    expect(ttsHighlight.seek).toHaveBeenCalledWith(1);
+  });
+
+  it("starts a narration at the paragraph a ctrl-click lands on", async () => {
+    setup();
+    const messageId = MessageId.make("msg-tts-start");
+    ttsHighlight.cues = ["first paragraph", "second paragraph"];
+    ttsHighlight.play.mockReset();
+    onTestFinished(() => {
+      ttsHighlight.play.mockReset();
+    });
+
+    await using screen = await renderText("First paragraph.\n\nSecond paragraph.", {
+      ttsMessageId: messageId,
+      ttsEnabled: true,
+    });
+    const blocks = [...screen.container.querySelectorAll<HTMLElement>(".chat-markdown p")];
+
+    // A plain click while nothing narrates is inert.
+    await act(() => {
+      blocks[1]!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(ttsHighlight.play).not.toHaveBeenCalled();
+
+    await act(() => {
+      blocks[1]!.dispatchEvent(new MouseEvent("click", { bubbles: true, ctrlKey: true }));
+    });
+    expect(ttsHighlight.play).toHaveBeenCalledWith(
+      messageId,
+      "First paragraph.\n\nSecond paragraph.",
+      null,
+      undefined,
+      { startParagraph: 1, live: false },
+    );
+  });
 });
