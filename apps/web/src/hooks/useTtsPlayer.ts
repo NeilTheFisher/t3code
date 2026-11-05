@@ -7,22 +7,45 @@
 import { type MessageId, type ScopedThreadRef } from "@t3tools/contracts";
 import { useClientSettings } from "./useSettings";
 import { useAudioPlayerStore } from "~/audioPlayerStore";
-import { markdownToSpokenText, toSpokenUnits } from "~/lib/markdownToSpokenText";
+import { markdownToSpokenText, toSpokenUnits, type SpokenUnit } from "~/lib/markdownToSpokenText";
 import {
   convergeEstimatedDuration,
   estimateSpokenDuration,
+  playbackPosition,
   seekSchedule,
   TTS_CHARS_PER_SECOND,
   type ChunkSpan,
+  type PlaybackPosition,
+  type ScheduledChunk,
 } from "~/lib/ttsPlaybackMath";
-import { streamSpeechChunks, TTS_PCM_SAMPLE_RATE } from "~/lib/ttsClient";
+import { resolveTtsEnvironmentBase } from "~/lib/ttsEnvironmentBase";
+import { localSpeechAvailable, streamPhononChunks, TTS_PCM_SAMPLE_RATE } from "~/lib/phononSpeech";
 
 const TITLE_MAX_CHARS = 80;
+
+/**
+ * A live narration out of text waits this long, in audio-clock seconds, before
+ * it settles. Covers a message that stopped streaming while its row was
+ * unmounted, so the player cannot sit "playing" over silence forever.
+ */
+const LIVE_WAIT_LIMIT_SECONDS = 15;
+
+/** A sentence that ends here is finished; a live narration may speak it. */
+const SETTLED_UNIT_TEXT = /[.!?…]["'”’)\]]*(?:\s*\[pause:[\d.]+s\])?$/;
 
 /** Display excerpt of the synthesized text, prepared once at play time. */
 function excerptTitle(text: string): string {
   const trimmed = text.trim().replace(/\s+/g, " ");
   return trimmed.length > TITLE_MAX_CHARS ? `${trimmed.slice(0, TITLE_MAX_CHARS - 1)}…` : trimmed;
+}
+
+/**
+ * Global-player title: the playing thread's title, or the spoken excerpt when
+ * there is no thread (agent speech, the voice preview).
+ */
+function playerTitle(threadTitle: string | undefined, spoken: string): string {
+  const trimmed = threadTitle?.trim();
+  return trimmed === undefined || trimmed.length === 0 ? excerptTitle(spoken) : trimmed;
 }
 
 /**
@@ -35,12 +58,8 @@ export function sliderToVolume(position: number): number {
   return pos ** VOLUME_EXP;
 }
 
-interface ScheduledSource {
+interface ScheduledSource extends ScheduledChunk {
   source: AudioBufferSourceNode;
-  /** Context time this source starts at. */
-  startedAt: number;
-  /** Playback duration in context-time seconds (chunk duration / rate). */
-  duration: number;
 }
 
 interface PlayChunk {
@@ -74,8 +93,6 @@ interface EngineState {
    */
   nextStartTime: number;
   paused: boolean;
-  /** Ctx time when playback was suspended, if paused. */
-  pausedAt: number | null;
   rate: number;
   /** Spoken-unit time spans [start, end) in message-time, by index. */
   paragraphSpans: Array<{ start: number; end: number }>;
@@ -93,6 +110,16 @@ interface EngineState {
   pendingSeekTime: number | null;
   /** A seek to a paragraph with no audio yet, applied when its audio arrives. */
   pendingSeekParagraph: number | null;
+  /** The source text can keep growing (a message that is still streaming). */
+  live: boolean;
+  /** Live, and every settled paragraph is synthesized: waiting for more text. */
+  awaitingText: boolean;
+  /** Audio-clock time the session started waiting for text. */
+  waitingSince: number | null;
+  /** A unit to synthesize even though it is the tail still being written. */
+  forceTailIndex: number | null;
+  /** Unit to resume synthesis at after an out-of-order seek. */
+  resumeIndex: number | null;
 }
 
 let audioContext: AudioContext | null = null;
@@ -115,7 +142,10 @@ let applyRateChange: ((rate: number) => void) | null = null;
  * of waiting for the sequential stream to reach it.
  */
 let restartFromParagraph: ((index: number) => void) | null = null;
-
+/** Set by `startPlayback` while a live narration can grow: appends new paragraphs. */
+let appendNarrationText: ((text: string) => void) | null = null;
+/** Set by `startPlayback` while a live narration waits: the text is now final. */
+let finishNarrationText: (() => void) | null = null;
 /** Normalized text for cue matching: lowercase, whitespace collapsed. */
 function cueOf(paragraph: string): string {
   return paragraph
@@ -149,13 +179,14 @@ function pcmToAudioBuffer(ctx: AudioContext, chunk: ArrayBuffer): AudioBuffer {
   return buffer;
 }
 
-/** Message-time of the playback head (where in [0, duration) we are). */
+/** Message-time of the playback head: where in [0, duration) we are. */
+function currentPosition(): PlaybackPosition {
+  if (engine === null || audioContext === null) return { head: 0, paragraph: null };
+  return playbackPosition(scheduledSources, audioContext.currentTime);
+}
+
 function currentHead(): number {
-  const e = engine;
-  if (e === null || audioContext === null) return 0;
-  // The ctx clock freezes while suspended, so pausedAt needs no adjustment.
-  const ctxNow = e.paused ? (e.pausedAt ?? 0) : audioContext.currentTime;
-  return Math.max(0, Math.min(ctxNow - e.baseTime, e.duration));
+  return currentPosition().head;
 }
 
 function stopSources(): void {
@@ -183,7 +214,9 @@ function teardown(): void {
   paragraphCues = [];
   applyRateChange = null;
   restartFromParagraph = null;
-  useAudioPlayerStore.getState().setActiveParagraph(null, null);
+  appendNarrationText = null;
+  finishNarrationText = null;
+  useAudioPlayerStore.getState().setActiveParagraph(null);
 }
 
 function finishPlayback(): void {
@@ -191,38 +224,47 @@ function finishPlayback(): void {
   useAudioPlayerStore.getState().setIdle();
 }
 
+/**
+ * Highlight the paragraph being heard. A pending seek owns the highlight until
+ * its audio arrives (see `seekToParagraph`), and a null paragraph holds the
+ * previous one rather than blinking off between chunks.
+ */
+function syncActiveParagraph(paragraph: number | null): void {
+  const e = engine;
+  if (e === null || paragraph === null) return;
+  if (e.pendingSeekParagraph !== null || e.pendingSeekTime !== null) return;
+  const store = useAudioPlayerStore.getState();
+  if (store.activeParagraph === paragraph) return;
+  store.setActiveParagraph(paragraph);
+}
+
 function startProgressLoop(): void {
   const tick = () => {
     progressHandle = null;
     const e = engine;
     if (e === null || e.paused || audioContext === null) return;
-    const store = useAudioPlayerStore.getState();
-    const head = currentHead();
-    store.setProgress(head, e.duration);
-
-    // Paragraph highlighting: the span containing the playback head. Skipped
-    // while a seek is pending so it can't overwrite the highlight that was set
-    // optimistically on click, before the head reaches the target.
-    if (e.pendingSeekParagraph === null && e.pendingSeekTime === null) {
-      const active = e.paragraphSpans.findIndex((span) => head >= span.start && head < span.end);
-      if ((store.activeParagraph ?? -1) !== active) {
-        store.setActiveParagraph(
-          active >= 0 ? active : null,
-          active >= 0 ? (paragraphCues[active] ?? null) : null,
-        );
-      }
-    }
+    const position = currentPosition();
+    useAudioPlayerStore.getState().setProgress(position.head, e.duration);
+    syncActiveParagraph(position.paragraph);
 
     // Only settle when the stream is fully scheduled AND every source has
     // finished. During streaming, more sources may still arrive.
     const ctxNow = audioContext.currentTime;
-    const allDone =
-      e.streamDone &&
-      scheduledSources.length > 0 &&
-      scheduledSources.every(({ startedAt, duration }) => ctxNow >= startedAt + duration);
+    const allFinished = scheduledSources.every(
+      ({ startedAt, duration }) => ctxNow >= startedAt + duration,
+    );
+    const allDone = e.streamDone && scheduledSources.length > 0 && allFinished;
     if (allDone) {
       finishPlayback();
       return;
+    }
+    // A live narration holds the player open for the rest of a streaming
+    // message; settle when that text stops arriving instead of spinning.
+    if (e.awaitingText && allFinished) {
+      e.waitingSince ??= ctxNow;
+      if (ctxNow - e.waitingSince > LIVE_WAIT_LIMIT_SECONDS) finishNarrationText?.();
+    } else {
+      e.waitingSince = null;
     }
     progressHandle = requestAnimationFrame(tick);
   };
@@ -242,7 +284,6 @@ export function togglePausePlayback(): void {
   const { ctx } = ensureAudioGraph();
 
   if (!e.paused) {
-    e.pausedAt = ctx.currentTime;
     e.paused = true;
     if (progressHandle !== null) {
       cancelAnimationFrame(progressHandle);
@@ -252,7 +293,6 @@ export function togglePausePlayback(): void {
     s.setPaused();
   } else {
     e.paused = false;
-    e.pausedAt = null;
     void ctx.resume();
     s.setPlaying(e.playingMessageId);
     startProgressLoop();
@@ -287,16 +327,20 @@ function rescheduleAt(head: number): number {
     source.start(when, offset);
     scheduledSources.push({
       source,
-      startedAt: when,
+      // A start time in the past (the chunk containing the seek target) begins
+      // immediately at its offset, so the audible clock starts now, not then.
+      startedAt: Math.max(when, ctx.currentTime),
       duration: chunk.buffer.duration - offset,
+      at: chunk.at + offset,
+      paragraph: chunk.paragraph,
     });
   }
 
   // The next streamed chunk must land after everything already scheduled here.
   e.nextStartTime = e.baseTime + e.scheduledDuration;
 
-  const s = useAudioPlayerStore.getState();
-  s.setProgress(target, e.duration);
+  useAudioPlayerStore.getState().setProgress(target, e.duration);
+  syncActiveParagraph(currentPosition().paragraph);
   if (!e.paused && progressHandle === null) {
     startProgressLoop();
   }
@@ -375,12 +419,8 @@ export function seekToParagraph(index: number): void {
   if (e === null) return;
   if (useAudioPlayerStore.getState().status === "paused") togglePausePlayback();
   // Reflect the seek immediately: highlight the clicked paragraph now, before
-  // its audio (and the progress loop) catches up. Skip when the cue is unknown,
-  // so we don't clear the store's cue and drop the highlight.
-  const cue = paragraphCues[index];
-  if (cue !== undefined) {
-    useAudioPlayerStore.getState().setActiveParagraph(index, cue);
-  }
+  // its audio (and the progress loop) catches up.
+  useAudioPlayerStore.getState().setActiveParagraph(index);
   const span = e.paragraphSpans[index];
   if (span !== undefined) {
     seekPlayback(span.start);
@@ -398,9 +438,34 @@ export function seekToParagraph(index: number): void {
 
 export interface PlayOptions {
   voice: string;
-  serverUrl: string;
   /** Synthesis speed for this narration, overriding the shared slider. */
   speed?: number | undefined;
+  /** Playing thread's title for the global player; the excerpt stands in when absent. */
+  title?: string | undefined;
+  /** Spoken-unit index to begin at, for narration started from a paragraph. */
+  startParagraph?: number | undefined;
+  /** The message is still streaming: keep the session open as paragraphs arrive. */
+  live?: boolean | undefined;
+}
+
+/** Opening words of every spoken paragraph of `text`, for DOM cue matching. */
+export function paragraphCuesFor(text: string): string[] {
+  return toSpokenUnits(text).map((unit) => cueOf(unit.text));
+}
+
+/**
+ * Grow a live narration with a message's latest text, so paragraphs that
+ * arrived while it played join the same session.
+ */
+export function syncPlaybackText(id: MessageId, text: string): void {
+  if (engine === null || engine.playingMessageId !== id || !engine.live) return;
+  appendNarrationText?.(text);
+}
+
+/** The message stopped streaming: speak what is left and let the session end. */
+export function completePlaybackText(id: MessageId): void {
+  if (engine === null || engine.playingMessageId !== id || !engine.live) return;
+  finishNarrationText?.();
 }
 
 export async function startPlayback(
@@ -415,7 +480,7 @@ export async function startPlayback(
     return;
   }
 
-  const units = toSpokenUnits(text);
+  const units: SpokenUnit[] = toSpokenUnits(text);
   const spoken = markdownToSpokenText(text);
   // Playback is driven by `units`, so a message that flattens to a non-empty
   // string of nothing but pauses (a lone code block or rule) still has no unit
@@ -425,6 +490,8 @@ export async function startPlayback(
     useAudioPlayerStore.getState().setError("Nothing to read aloud.", id);
     return;
   }
+  const startIndex = Math.min(Math.max(0, options.startParagraph ?? 0), units.length - 1);
+  const speechServerUrl = resolveTtsEnvironmentBase(threadRef?.environmentId ?? null);
   // teardown() clears `paragraphCues`, so the new cues must be assigned after
   // it — assigning first left every cue null and suppressed all highlighting.
   teardown();
@@ -434,7 +501,7 @@ export async function startPlayback(
   const { volume } = store;
   // An agent utterance can carry its own speed; otherwise use the slider.
   const rate = options.speed ?? store.rate;
-  store.setLoading(id, excerptTitle(spoken), threadRef);
+  store.setLoading(id, playerTitle(options.title, spoken), threadRef);
   setPlaybackVolume(volume);
 
   const { ctx, gain } = ensureAudioGraph();
@@ -448,21 +515,35 @@ export async function startPlayback(
     playingMessageId: id,
     chunks: [],
     scheduledDuration: 0,
-    duration: estimateSpokenDuration(spoken, rate),
+    duration: estimateSpokenDuration(
+      startIndex === 0
+        ? spoken
+        : units
+            .slice(startIndex)
+            .map((unit) => unit.text)
+            .join(" "),
+      rate,
+    ),
     streamDone: false,
     baseTime: ctx.currentTime + 0.05,
     nextStartTime: ctx.currentTime + 0.05,
     paused: false,
-    pausedAt: null,
     rate,
     paragraphSpans: [],
     spokenCharCounts,
     synthesizedChars: 0,
-    nextParagraphIndex: 0,
+    nextParagraphIndex: startIndex,
     pendingSeekTime: null,
     pendingSeekParagraph: null,
+    live: options.live === true,
+    awaitingText: false,
+    waitingSince: null,
+    forceTailIndex: options.live === true && startIndex === units.length - 1 ? startIndex : null,
+    resumeIndex: null,
   };
   const e = engine;
+  // Reflect a start at a later paragraph straight away, before its audio lands.
+  if (startIndex > 0) useAudioPlayerStore.getState().setActiveParagraph(startIndex);
 
   /** Recompute the display duration estimate from synthesized evidence. */
   const refreshEstimate = () => {
@@ -513,7 +594,13 @@ export async function startPlayback(
     source.buffer = buffer;
     source.connect(gain);
     source.start(start);
-    scheduledSources.push({ source, startedAt: start, duration: buffer.duration });
+    scheduledSources.push({
+      source,
+      startedAt: start,
+      duration: buffer.duration,
+      at,
+      paragraph: unit,
+    });
 
     // A seek that was waiting for its audio to exist: jump now that it does.
     if (e.pendingSeekParagraph !== null && unit >= e.pendingSeekParagraph) {
@@ -535,62 +622,125 @@ export async function startPlayback(
   };
 
   /**
-   * Synthesize units from `fromIndex` onward, one request at a time, eagerly so
-   * any paragraph is seekable. Each call owns its AbortController, so a speed
-   * change can replace the worker without stale chunks.
+   * One spoken unit's audio, always from this device. Anything the engine
+   * cannot do (a plain-http page, a missing WebAssembly feature, a lost GPU)
+   * fails the narration with a visible message rather than moving synthesis to
+   * another machine.
    */
-  const runSynthesis = (fromIndex: number, owner = new AbortController()): Promise<void> => {
+  const synthesizeUnit = async (
+    unitText: string,
+    index: number,
+    owner: AbortController,
+  ): Promise<void> => {
+    if (!localSpeechAvailable()) {
+      throw new Error(
+        "Reading aloud needs a secure (https) page so the speech model can be cached on this device.",
+      );
+    }
+    await streamPhononChunks({
+      text: unitText,
+      voice: options.voice,
+      speed: e.rate,
+      serverUrl: speechServerUrl,
+      signal: owner.signal,
+      onChunk: (chunkPcm) => scheduleArriving(chunkPcm, index, owner),
+      onLoadingModel: () => useAudioPlayerStore.getState().setWaking(id),
+    });
+  };
+
+  /** Whether a spoken unit ends a sentence, so a live narration may speak it. */
+  const isSettledUnit = (unit: SpokenUnit): boolean => SETTLED_UNIT_TEXT.test(unit.text.trimEnd());
+
+  /**
+   * How far synthesis may run. While a message streams, its last sentence is
+   * still being written, so it waits until it settles — or until the reader
+   * started/seeks straight at it — instead of speaking a fragment twice.
+   */
+  const synthesisEnd = (): number => {
+    if (!e.live) return units.length;
+    const last = units.length - 1;
+    if (last < 0) return 0;
+    if (e.forceTailIndex === last || isSettledUnit(units[last]!)) return units.length;
+    return last;
+  };
+
+  /** Snap the display duration to the exact extent and let the loop settle idle. */
+  const settleStream = (): void => {
+    abortController = null;
+    e.streamDone = true;
+    e.awaitingText = false;
+    e.waitingSince = null;
+    e.duration = e.scheduledDuration;
+    useAudioPlayerStore.getState().setSynthesizedParagraphs(e.nextParagraphIndex);
+    useAudioPlayerStore.getState().setProgress(currentHead(), e.duration);
+  };
+
+  let worker: AbortController | null = null;
+
+  /**
+   * Synthesize every settled unit, one request at a time. Each run owns its
+   * AbortController, so a speed change or an out-of-order seek can replace it
+   * without stale chunks. A live run stops when it catches up with the text and
+   * waits for the next paragraph instead of ending the stream.
+   */
+  const pump = async (initial?: AbortController): Promise<void> => {
+    if (worker !== null) return;
+    const owner = initial ?? new AbortController();
+    worker = owner;
     abortController = owner;
-    return (async () => {
-      try {
-        for (let index = fromIndex; index < units.length; index++) {
-          const unit = units[index]!;
-          // The trailing pause is silence the server renders; drop it on the
-          // last unit so playback does not end on dead air.
-          const unitText =
-            index === units.length - 1
-              ? unit.text
-              : unit.pauseAfter > 0
-                ? `${unit.text} [pause:${unit.pauseAfter}s]`
-                : unit.text;
-          await streamSpeechChunks(
-            {
-              text: unitText,
-              voice: options.voice,
-              serverUrl: options.serverUrl,
-              speed: e.rate,
-              signal: owner.signal,
-              onWakingUp: () => {
-                useAudioPlayerStore.getState().setWaking(id);
-              },
-            },
-            (chunkPcm) => scheduleArriving(chunkPcm, index, owner),
-          );
-          if (engine !== e || owner.signal.aborted) return;
-          e.synthesizedChars += spokenCharCounts[index] ?? 0;
-          e.nextParagraphIndex = index + 1;
-          refreshEstimate();
-        }
+    try {
+      e.awaitingText = false;
+      e.waitingSince = null;
+      let index = e.resumeIndex ?? e.nextParagraphIndex;
+      e.resumeIndex = null;
+      while (index < synthesisEnd()) {
+        const unit = units[index]!;
+        // The trailing pause is silence the server renders; drop it on the
+        // last unit so playback does not end on dead air.
+        const unitText =
+          index === units.length - 1
+            ? unit.text
+            : unit.pauseAfter > 0
+              ? `${unit.text} [pause:${unit.pauseAfter}s]`
+              : unit.text;
+        await synthesizeUnit(unitText, index, owner);
         if (engine !== e || owner.signal.aborted) return;
-        abortController = null; // all streams done; progress loop may now settle idle
-        // Snap the display duration to the exact synthesized extent.
-        e.streamDone = true;
-        e.duration = e.scheduledDuration;
-        useAudioPlayerStore.getState().setSynthesizedParagraphs(e.nextParagraphIndex);
-        useAudioPlayerStore.getState().setProgress(currentHead(), e.duration);
-      } catch (error) {
-        if (owner.signal.aborted) {
-          // Superseded by a restart or stop; that path owns the state now.
-          return;
-        }
-        abortController = null;
-        if (engine !== e) return;
-        const message = error instanceof Error ? error.message : "TTS request failed.";
-        useAudioPlayerStore.getState().setError(message, id);
-        teardown();
-        throw error;
+        e.synthesizedChars += spokenCharCounts[index] ?? 0;
+        e.nextParagraphIndex = index + 1;
+        index += 1;
+        if (e.forceTailIndex !== null && index > e.forceTailIndex) e.forceTailIndex = null;
+        refreshEstimate();
       }
-    })();
+      abortController = null; // all streams done; progress loop may now settle idle
+      if (e.live) {
+        e.awaitingText = true;
+        return;
+      }
+      settleStream();
+    } catch (error) {
+      if (owner.signal.aborted) {
+        // Superseded by a restart or stop; that path owns the state now.
+        return;
+      }
+      abortController = null;
+      if (engine !== e) return;
+      const message = error instanceof Error ? error.message : "TTS request failed.";
+      useAudioPlayerStore.getState().setError(message, id);
+      teardown();
+      throw error;
+    } finally {
+      if (worker === owner) worker = null;
+    }
+  };
+
+  /** Drop the in-flight request and synthesize again from the queue. */
+  const restartWorker = (): void => {
+    const owner = worker;
+    worker = null;
+    owner?.abort();
+    void pump().catch(() => {
+      // The worker already reported the failure through the store.
+    });
   };
 
   /**
@@ -610,8 +760,6 @@ export async function startPlayback(
     }
     keepThrough = Math.min(keepThrough, e.nextParagraphIndex - 1);
 
-    if (abortController !== null) abortController.abort();
-
     e.chunks = e.chunks.filter((chunk) => chunk.paragraph <= keepThrough);
     e.paragraphSpans = e.paragraphSpans.slice(0, keepThrough + 1);
     e.scheduledDuration = keepThrough >= 0 ? (e.paragraphSpans[keepThrough]?.end ?? 0) : 0;
@@ -622,9 +770,7 @@ export async function startPlayback(
     // Re-anchor on the truncated timeline, then synthesize the rest anew.
     rescheduleAt(head);
     refreshEstimate();
-    void runSynthesis(keepThrough + 1).catch(() => {
-      // The worker already reported the failure through the store.
-    });
+    restartWorker();
   };
   applyRateChange = handleRateChange;
 
@@ -636,7 +782,6 @@ export async function startPlayback(
    */
   const handleSeekToParagraph = (index: number): void => {
     const keepThrough = e.nextParagraphIndex - 1;
-    if (abortController !== null) abortController.abort();
     e.chunks = e.chunks.filter((chunk) => chunk.paragraph <= keepThrough);
     e.paragraphSpans = e.paragraphSpans.slice(0, Math.max(0, keepThrough + 1));
     e.scheduledDuration = keepThrough >= 0 ? (e.paragraphSpans[keepThrough]?.end ?? 0) : 0;
@@ -645,22 +790,73 @@ export async function startPlayback(
     e.streamDone = false;
     e.pendingSeekParagraph = index;
     e.pendingSeekTime = null;
+    // The target may be the sentence the message is still writing.
+    e.forceTailIndex = e.live && index === units.length - 1 ? index : null;
+    e.resumeIndex = index;
     rescheduleAt(e.scheduledDuration);
     refreshEstimate();
-    void runSynthesis(index).catch(() => {
-      // The worker already reported the failure through the store.
-    });
+    restartWorker();
   };
   restartFromParagraph = handleSeekToParagraph;
 
-  await runSynthesis(0, controller);
+  /**
+   * Grow the narration with a streaming message's latest text. Units past the
+   * synthesized prefix were never spoken, so they are replaced by the new tail:
+   * a partially written sentence changes as it fills in.
+   */
+  const growNarration = (latest: string): void => {
+    const next = toSpokenUnits(latest);
+    if (next.length <= e.nextParagraphIndex) return;
+    const settled = e.nextParagraphIndex;
+    units.length = settled;
+    spokenCharCounts.length = settled;
+    paragraphCues.length = settled;
+    for (let index = settled; index < next.length; index++) {
+      const unit = next[index]!;
+      units.push(unit);
+      spokenCharCounts.push(unit.text.length);
+      paragraphCues.push(cueOf(unit.text));
+    }
+    refreshEstimate();
+    void pump().catch(() => {
+      // The worker already reported the failure through the store.
+    });
+  };
+  appendNarrationText = growNarration;
+
+  /** The message's text is final: speak the last sentence and let it settle. */
+  const finishNarration = (): void => {
+    if (!e.live) return;
+    e.live = false;
+    e.forceTailIndex = null;
+    e.awaitingText = false;
+    e.waitingSince = null;
+    void pump().catch(() => {
+      // The worker already reported the failure through the store.
+    });
+  };
+  finishNarrationText = finishNarration;
+
+  await pump(controller);
+}
+
+export interface PlaybackStart {
+  /** Spoken-unit index to begin at (the paragraph that was clicked). */
+  startParagraph?: number | undefined;
+  /** The text can still grow: keep the session open for appended paragraphs. */
+  live?: boolean | undefined;
 }
 
 export function useTtsPlayer() {
   const tts = useClientSettings((s) => s.tts);
 
-  const play = (id: MessageId, text: string, threadRef: ScopedThreadRef | null) =>
-    startPlayback(id, text, threadRef, { voice: tts.voice, serverUrl: tts.serverUrl });
+  const play = (
+    id: MessageId,
+    text: string,
+    threadRef: ScopedThreadRef | null,
+    title?: string,
+    start?: PlaybackStart,
+  ) => startPlayback(id, text, threadRef, { voice: tts.voice, title, ...start });
 
   return {
     play,
