@@ -1,10 +1,4 @@
-<<<<<<< HEAD
 import type { PreviewAnnotationPayload } from "@t3tools/contracts/ipc";
-
-import { buildElementContextBlock, normalizeElementContextSelection } from "./elementContext";
-=======
-import type { PreviewAnnotationPayload } from "@t3tools/contracts";
->>>>>>> a8b4d204f4 (chore(fork): drop unused files and exports)
 import { dataUrlToFile } from "./imageCompression";
 
 export type PreviewAnnotationCapture =
