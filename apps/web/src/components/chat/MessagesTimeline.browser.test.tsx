@@ -1,6 +1,7 @@
 import { AudioPreview } from "../files/AudioPreview";
-import { page, userEvent } from "vite-plus/test/browser";
+import { cdp, page, userEvent } from "vite-plus/test/browser";
 import { RegistryContext } from "@effect/atom-react";
+import { useAudioPlayerStore } from "~/audioPlayerStore";
 import {
   CheckpointId,
   CheckpointRef,
@@ -40,6 +41,7 @@ import { MessagesTimeline } from "./MessagesTimeline";
 import { ScrollToEndButton } from "./TimelineOverlays";
 import { useTimelineFollow } from "./useTimelineFollow";
 import { resolveTimelineIsAtEnd } from "./MessagesTimeline.logic";
+import { __resetTtsPlayerForTests } from "../../hooks/useTtsPlayer";
 import { makeStreamingTimelineFixture } from "../../test-fixtures";
 import {
   type PendingApproval,
@@ -2296,5 +2298,39 @@ it("renders lone in-progress tools on settled failed turns in WorkGroupSection",
     const row = screen.container.querySelector('[data-work-entry-id="cmd-trailing-running"]');
     expect(row).not.toBeNull();
     expect(row?.textContent).toContain("git status");
+  });
+});
+
+describe("MessagesTimeline TTS wiring", () => {
+  it("mounts the paragraph highlight and plays through local synthesis", async () => {
+    const fetchMock = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>(
+      async () =>
+        new Response(new Uint8Array(4_800), {
+          status: 200,
+          headers: { "content-type": "audio/pcm" },
+        }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    onTestFinished(() => {
+      __resetTtsPlayerForTests();
+      vi.unstubAllGlobals();
+    });
+
+    await using screen = await renderTimeline(
+      [message("First paragraph.\n\nSecond paragraph.", { role: "assistant" })],
+      { ttsEnabled: true },
+    );
+    // The highlight probe is the render -> cue wire for highlighting and seek.
+    expect(screen.container.querySelector(".chat-markdown div[aria-hidden].hidden")).not.toBeNull();
+
+    await click(screen.button("Play with TTS"));
+    // The click has to reach the player, which takes the message for local
+    // synthesis; no request is made to a server speech route.
+    await vi.waitFor(() =>
+      expect(useAudioPlayerStore.getState().playingMessageId).toBe("message-1"),
+    );
+    expect(["waking", "loading"]).toContain(useAudioPlayerStore.getState().status);
+    const urls = fetchMock.mock.calls.map(([url]) => String(url));
+    expect(urls.some((url) => url.includes("/v1/audio/speech"))).toBe(false);
   });
 });
