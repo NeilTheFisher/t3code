@@ -1197,6 +1197,9 @@ importers:
       node-pty:
         specifier: 1.2.0-beta.15
         version: 1.2.0-beta.15(patch_hash=ff8117509663fe1d5a07ef2648c324e80a9349b7d90401a00a591702615b8b30)
+      phonon-webgpu:
+        specifier: github:blixt/phonon#36e7e5eff820733be38e9df19ccf58ae891bd45c
+        version: https://codeload.github.com/blixt/phonon/tar.gz/36e7e5eff820733be38e9df19ccf58ae891bd45c
       playwright-core:
         specifier: 1.64.1
         version: 1.64.1
@@ -13032,6 +13035,10 @@ packages:
 
   pgpass@1.0.5:
     resolution: {integrity: sha512-FdW9r/jQZhSeohs1Z3sI1yxFQNFvMcnmfuj4WBMUTxOrAyLMaTcE1aAMBiTlbMNaXvBCQuVi0R7hd8udDSP7ug==}
+
+  phonon-webgpu@https://codeload.github.com/blixt/phonon/tar.gz/36e7e5eff820733be38e9df19ccf58ae891bd45c:
+    resolution: {gitHosted: true, integrity: sha512-XwWtAhGJiocGY4dWopNldI64N7Vpo1VyUgU/lNcTquYi65vJBJ7qOyr73vLNlWWDfEAxqe8o0jfF1LdwoZdshA==, tarball: https://codeload.github.com/blixt/phonon/tar.gz/36e7e5eff820733be38e9df19ccf58ae891bd45c}
+    version: 0.1.0
 
   piccolore@0.1.3:
     resolution: {integrity: sha512-o8bTeDWjE086iwKrROaDf31K0qC/BENdm15/uH9usSC/uZjJOKb2YGiVHfLY4GhwsERiPI1jmwI2XrA7ACOxVw==}
@@ -26034,6 +26041,8 @@ snapshots:
   pgpass@1.0.5:
     dependencies:
       split2: 4.2.0
+
+  phonon-webgpu@https://codeload.github.com/blixt/phonon/tar.gz/36e7e5eff820733be38e9df19ccf58ae891bd45c: {}
 
   piccolore@0.1.3: {}
 
