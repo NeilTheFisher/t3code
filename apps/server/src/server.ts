@@ -271,8 +271,6 @@ import { closeNonPrivateNetworkConnections, loopbackUrlHostForAddress } from "./
 import * as VoiceSessionService from "./voice/VoiceSessionService.ts";
 import * as OrchestrationHttp from "./orchestration-v2/http.ts";
 import * as ProjectHttp from "./project/http.ts";
-import * as TtsHttp from "./voice/http.ts";
-import { layerManagedTts } from "./voice/managedTts.ts";
 import * as NetService from "@t3tools/shared/Net";
 import * as RelayClient from "@t3tools/shared/relayClient";
 import { manageTailscaleServe } from "@t3tools/tailscale";
@@ -945,8 +943,6 @@ const layerMakeRoutes = Layer.mergeAll(
       Layer.provide(PullRequestHttp.layer),
       Layer.provide(ProjectHttp.layer),
       Layer.provide(speechHttpApiLayer),
-
-      Layer.provide(TtsHttp.layer),
       Layer.provide(ServerHttp.layerServerEnvironmentHttpApi),
       Layer.provide(WebhookRoute.layer.pipe(Layer.provide(RelayDeliveryProof.layer))),
       Layer.provide(AuthHttp.layerAuthenticatedAuth),
@@ -954,12 +950,8 @@ const layerMakeRoutes = Layer.mergeAll(
     ),
     ServerHttp.layerOtlpTracesProxyRoute,
     ServerHttp.layerDesktopReadinessProofRoute,
-    ServerHttp.layerTtsSpeechRoute,
-    ServerHttp.layerTtsVoicesRoute,
-    ServerHttp.layerTtsModelsRoute,
-    // Starts the host's paradee-tts service as a supervised child (or adopts
-    // one already answering the bind) so TTS ships with the server.
-    layerManagedTts,
+    ServerHttp.layerTtsModelAssetRoute,
+    ServerHttp.layerTtsPhononEngineRoute,
     ServerHttp.layerAssetRoute,
     ServerHttp.layerAttachmentUploadRoute,
     GuestHttp.layer,
