@@ -80,6 +80,8 @@
         "transcribe-cpp",
         // Required by name inside the cleanup tagger's inline worker.
         "onnxruntime-node",
+        // The WebView engine bundle is read from the package by path, never imported.
+        "phonon-webgpu",
       ],
     },
     "apps/desktop": {

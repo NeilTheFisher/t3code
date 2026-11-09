@@ -22,6 +22,7 @@ import { desktopFrontendPlugin } from "./vite/desktopFrontend";
 import { tailwindPlugins } from "./vite/tailwind";
 import { warmBundledDevPlugin } from "./vite/warmBundledDev";
 import { formatAppDisplayName, resolveWebAppStageLabel } from "./src/branding.logic";
+import { phononAssetsPlugin } from "./vite/phononAssets";
 
 const repoEnv = loadRepoEnv();
 Object.assign(process.env, repoEnv);
@@ -437,6 +438,7 @@ export default defineConfig(({ command, mode }) => {
       // Hashes each <T> and message template before React Compiler reads the file. Builds only until generaltranslation/gt#3093: it doubles dev start, and the runtime computes the same hashes.
       { ...gtCompiler(), apply: "build" },
       react({ compiler: true }),
+      phononAssetsPlugin(),
       tailwindPlugins(bundledDev),
       warmBundledDevPlugin(),
       bundledDev ? bundledDevStableNamesPlugin() : undefined,
