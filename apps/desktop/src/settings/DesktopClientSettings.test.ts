@@ -53,8 +53,6 @@ const clientSettings: ClientSettings = {
   showSkillsInSlashMenu: false,
   persistComposerContextStrip: true,
   providerModelPreferences: {},
-  sidebarAutoSettleAfterDays: 3,
-  sidebarAutoSettleOnMerge: true,
   sidebarProjectGroupingMode: "repository_path",
   sidebarProjectGroupingOverrides: {
     "environment-1:/tmp/project-a": "separate",
@@ -74,8 +72,8 @@ const clientSettings: ClientSettings = {
   timestampFormat: "24-hour",
   tts: {
     enabled: true,
-    serverUrl: "http://127.0.0.1:8880",
-    voice: "af_heart",
+    autoplay: true,
+    voice: "Delia",
   },
   wordWrap: true,
 };
