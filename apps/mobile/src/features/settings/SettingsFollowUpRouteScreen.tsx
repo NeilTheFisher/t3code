@@ -17,6 +17,7 @@ import { ListChoiceRow as SettingsChoiceRow } from "../../components/ui/ListChoi
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 import { SettingsScreen } from "./components/SettingsScreen";
+import { SpokenSettingsSection } from "./ThreadSettingsSections";
 
 const FOLLOW_UP_OPTIONS: ReadonlyArray<{
   readonly behavior: FollowUpBehavior;
@@ -120,6 +121,13 @@ export function SettingsFollowUpRouteScreen() {
           }}
         />
       </SettingsSection>
+      <Text className="px-2 text-sm text-foreground-muted">
+        <T>
+          Long-press the send button to use the other option for a single message. With a hardware
+          keyboard, hold <Var>{Platform.OS === "android" ? "Ctrl" : "Command"}</Var> while sending.
+        </T>
+      </Text>
+      <SpokenSettingsSection />
     </ScrollView>
   );
 
