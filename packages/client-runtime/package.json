@@ -24,6 +24,14 @@
       "types": "./src/highlightingExtensions.ts",
       "default": "./src/highlightingExtensions.ts"
     },
+    "./phonon-voices": {
+      "types": "./src/phononVoices.ts",
+      "default": "./src/phononVoices.ts"
+    },
+    "./assembly-highlighting": {
+      "types": "./src/assemblyHighlighting.ts",
+      "default": "./src/assemblyHighlighting.ts"
+    },
     "./zip/bounded-zip": {
       "types": "./src/zip/boundedZip.ts",
       "default": "./src/zip/boundedZip.ts"
