@@ -23,6 +23,7 @@ import {
   HostPressureDismissal,
   type HostPressureDismissals,
 } from "@t3tools/client-runtime/host-pressure-dismissals";
+import { PHONON_DEFAULT_VOICE, phononVoiceFor } from "@t3tools/client-runtime/phonon-voices";
 import type { AndroidNavigationStyle } from "../lib/androidNavigationStyle";
 import type { MobileFontId, MobileMonoFontId } from "../lib/fontFamilies";
 import type { ComposerEnterBehavior } from "../lib/composerEnterBehavior";
@@ -202,6 +203,11 @@ export interface Preferences {
    * means on.
    */
   readonly speakAutoplay?: boolean;
+  /**
+   * Device-local counterpart of web's `tts.voice`: the speech model voice this
+   * device narrates with. A catalog name; `PHONON_DEFAULT_VOICE` until chosen.
+   */
+  readonly speakVoice?: string;
   /** Device-local counterpart of web's `sidebarWorkingShelfEnabled` beta. */
   readonly workingShelfEnabled?: boolean;
   readonly boringSidebarEnabled?: boolean;
@@ -326,6 +332,7 @@ function sanitizePreferences(parsed: Preferences): Preferences {
     threadRowLayoutSetAt?: string;
     sidebarThreadGroupTint?: boolean;
     speakAutoplay?: boolean;
+    speakVoice?: string;
     workingShelfEnabled?: boolean;
     boringSidebarEnabled?: boolean;
     labsWarningAccepted?: boolean;
@@ -545,6 +552,10 @@ function sanitizePreferences(parsed: Preferences): Preferences {
   if (typeof parsed.speakAutoplay === "boolean") {
     preferences.speakAutoplay = parsed.speakAutoplay;
   }
+  preferences.speakVoice =
+    typeof parsed.speakVoice === "string"
+      ? phononVoiceFor(parsed.speakVoice)
+      : PHONON_DEFAULT_VOICE;
   if (typeof parsed.workingShelfEnabled === "boolean") {
     preferences.workingShelfEnabled = parsed.workingShelfEnabled;
   }
@@ -787,7 +798,8 @@ const make = Effect.fn("MobilePreferencesStore.make")(function* () {
       }
     }
 
-    const preferences = parsed === null ? {} : sanitizePreferences(parsed);
+    const preferences =
+      parsed === null ? { speakVoice: PHONON_DEFAULT_VOICE } : sanitizePreferences(parsed);
     const fallbackAbsent = fallbackResult._tag === "Success" && fallbackJson === null;
     const freshInstall = databaseAvailable && Option.isNone(storedJson) && legacyAbsent;
     if (fallbackAbsent && (freshInstall || (parsed !== null && parsed === storedPreferences))) {
