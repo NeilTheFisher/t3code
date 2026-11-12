@@ -4,6 +4,7 @@ import {
   ProviderInstanceId,
   ProviderThreadId,
   RunId,
+  type OrchestrationV2ThreadIdleCompaction,
   type ServerProvider,
   type ServerSettings,
 } from "@t3tools/contracts";
@@ -44,6 +45,8 @@ function sendInput(
     readonly text?: string;
     readonly threadIdle?: boolean;
     readonly rewound?: boolean;
+    readonly threadIdleCompaction?: OrchestrationV2ThreadIdleCompaction | null;
+    readonly idleCompactionLocked?: boolean;
   } = {},
 ) {
   const source = overrides.source ?? claude;
@@ -169,6 +172,9 @@ function sendInput(
     });
   }
   const selected = overrides.selected ?? claude;
+  if (overrides.threadIdleCompaction !== undefined) {
+    Object.assign(projection.thread, { idleCompaction: overrides.threadIdleCompaction });
+  }
   return {
     projection,
     visibleTurnItems: visibleTurnItems as never,
@@ -180,6 +186,7 @@ function sendInput(
     settings: { ...DEFAULT_SERVER_SETTINGS, ...overrides.settings },
     text: overrides.text ?? "back again",
     threadIdle: overrides.threadIdle ?? true,
+    idleCompactionLocked: overrides.idleCompactionLocked ?? false,
     now: overrides.now ?? returnedAt,
   };
 }
@@ -190,6 +197,37 @@ describe("compactBeforeSendTokens", () => {
     { name: "within the fallback TTL", now: "2026-10-30T15:23:02.000Z", expected: false },
     { name: "under 200K", usedTokens: 150_000, expected: false },
     { name: "with idle compaction off", settings: { idleCompaction: "off" }, expected: false },
+    {
+      name: "with the thread itself set to never",
+      threadIdleCompaction: "off",
+      expected: false,
+    },
+    {
+      name: "with the thread set to compact while away",
+      settings: { idleCompaction: "off" },
+      threadIdleCompaction: "beforeCacheExpires",
+      expected: true,
+    },
+    {
+      name: "with a locked policy outranking the thread",
+      settings: { idleCompaction: "off" },
+      threadIdleCompaction: "beforeCacheExpires",
+      idleCompactionLocked: true,
+      expected: false,
+    },
+    {
+      name: "with the Claude instance overriding idle compaction to off",
+      settings: {
+        idleCompaction: "onReturn",
+        providerInstances: {
+          [claude]: {
+            driver: ProviderDriverKind.make("claudeAgent"),
+            config: { idleCompaction: "off" },
+          },
+        },
+      },
+      expected: false,
+    },
     { name: "on a Codex thread", source: codex, selected: codex, expected: false },
     {
       name: "after Claude's resume dialog was answered Don't ask again",
