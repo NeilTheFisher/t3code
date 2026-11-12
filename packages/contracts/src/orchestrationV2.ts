@@ -550,6 +550,17 @@ export const OrchestrationV2ThreadOpens = Schema.Struct({
 });
 export type OrchestrationV2ThreadOpens = typeof OrchestrationV2ThreadOpens.Type;
 
+/** Why T3 Code compacted a thread on its own, on the `/compact` it sent. */
+export const OrchestrationV2IdleCompaction = Schema.Literals(["beforeCacheExpires", "onReturn"]);
+export type OrchestrationV2IdleCompaction = typeof OrchestrationV2IdleCompaction.Type;
+
+/** A thread's choice: either message mode, plus Never. Absent or null inherits its instance's. */
+export const OrchestrationV2ThreadIdleCompaction = Schema.Union([
+  OrchestrationV2IdleCompaction,
+  Schema.Literal("off"),
+]);
+export type OrchestrationV2ThreadIdleCompaction = typeof OrchestrationV2ThreadIdleCompaction.Type;
+
 // Open stats only rank search results, so a value this build cannot read (an
 // older or newer shape) becomes null instead of failing the whole thread.
 const LenientThreadOpens = Schema.NullOr(OrchestrationV2ThreadOpens).pipe(
@@ -607,6 +618,7 @@ export const OrchestrationV2AppThread = Schema.Struct({
   providerInstanceId: ProviderInstanceId,
   modelSelection: ModelSelection,
   runtimeMode: RuntimeMode,
+  idleCompaction: Schema.optional(Schema.NullOr(OrchestrationV2ThreadIdleCompaction)),
   interactionMode: ProviderInteractionMode,
   branch: Schema.NullOr(GitRefName),
   worktreePath: Schema.NullOr(NonBlankString),
@@ -1707,10 +1719,6 @@ export const OrchestrationV2Notification = Schema.Struct({
 });
 export type OrchestrationV2Notification = typeof OrchestrationV2Notification.Type;
 
-/** Why T3 Code compacted a thread on its own, on the `/compact` it sent. */
-export const OrchestrationV2IdleCompaction = Schema.Literals(["beforeCacheExpires", "onReturn"]);
-export type OrchestrationV2IdleCompaction = typeof OrchestrationV2IdleCompaction.Type;
-
 /**
  * The pixel sizes of local images an assistant message embeds, keyed by the normalized markdown
  * destination, read once the message finished. Clients size image placeholders from them before
@@ -2730,6 +2738,7 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   providerInstanceId: ProviderInstanceId,
   modelSelection: ModelSelection,
   runtimeMode: RuntimeMode,
+  idleCompaction: Schema.optional(Schema.NullOr(OrchestrationV2ThreadIdleCompaction)),
   interactionMode: ProviderInteractionMode,
   branch: Schema.NullOr(GitRefName),
   worktreePath: Schema.NullOr(NonBlankString),
@@ -2887,6 +2896,7 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   unsettledAt: OrchestrationV2ThreadShell.fields.unsettledAt,
   snoozedUntil: OrchestrationV2ThreadShell.fields.snoozedUntil,
   snoozedAt: OrchestrationV2ThreadShell.fields.snoozedAt,
+  idleCompaction: Schema.optionalKey(OrchestrationV2ThreadShell.fields.idleCompaction),
   limitRecovery: OrchestrationV2ThreadShell.fields.limitRecovery,
   pinnedAt: OrchestrationV2ThreadShell.fields.pinnedAt,
   autoSettleDisabledAt: OrchestrationV2ThreadShell.fields.autoSettleDisabledAt,
@@ -3763,6 +3773,8 @@ export const OrchestrationV2Command = Schema.Union([
     limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecoveryUpdate)),
     /** Link (object) or unlink (null) a pull request; absent leaves it unchanged. */
     linkedPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
+    /** Null restores the thread's provider instance choice; absent leaves it unchanged. */
+    idleCompaction: Schema.optional(Schema.NullOr(OrchestrationV2ThreadIdleCompaction)),
   }),
   Schema.Struct({
     type: Schema.Literal("thread.pull-request.link"),
