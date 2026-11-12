@@ -6,7 +6,7 @@ import type {
 } from "@t3tools/contracts/orchestrationV2";
 import type { ThreadTokenUsageSnapshot } from "@t3tools/contracts/providerRuntime";
 import type { ServerProvider } from "@t3tools/contracts/server";
-import { resolveIdleCompaction, type ServerSettings } from "@t3tools/contracts/settings";
+import { resolveThreadIdleCompaction, type ServerSettings } from "@t3tools/contracts/settings";
 import {
   CLAUDE_RESUME_COMPACTION_NEVER_ANSWER,
   COMPACTION_SUGGESTION_MIN_TOKENS,
@@ -333,6 +333,8 @@ export function compactBeforeSendTokens(input: {
   >;
   readonly text: string;
   readonly threadIdle: boolean;
+  /** A managed policy lock outranks the thread's own mode. */
+  readonly idleCompactionLocked: boolean;
   readonly now: string;
 }): number | null {
   const { projection } = input;
@@ -341,7 +343,8 @@ export function compactBeforeSendTokens(input: {
     provider === undefined ||
     !input.threadIdle ||
     COMPACT_COMMAND_PATTERN.test(input.text) ||
-    resolveIdleCompaction(input.settings, provider.instanceId) === "off" ||
+    resolveThreadIdleCompaction(input.settings, projection.thread, input.idleCompactionLocked) ===
+      "off" ||
     !provider.slashCommands.some((command) => command.name === "compact") ||
     resolvePendingHandoff(projection, input.selection, input.providers) !== null ||
     projection.runtimeRequests.some((request) => request.status === "pending") ||

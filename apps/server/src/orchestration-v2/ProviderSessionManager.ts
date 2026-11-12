@@ -26,7 +26,11 @@ import {
   type OrchestrationV2TurnItem,
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import type { ServerSettings as ServerSettingsValue } from "@t3tools/contracts/settings";
+import {
+  DEFAULT_SERVER_SETTINGS,
+  resolveThreadIdleCompaction,
+  type ServerSettings as ServerSettingsValue,
+} from "@t3tools/contracts/settings";
 import type { ThreadPullRequestWatch } from "@t3tools/contracts/threadPullRequest";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -62,6 +66,7 @@ import * as DocumentText from "../provider/DocumentText.ts";
 import { ProviderWorkspaceMissingError } from "../provider/Errors.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import { isUnreachableFolder } from "../workspace/WorkspacePaths.ts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
@@ -609,6 +614,7 @@ export const layerWithOptions = (
       const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
       const threadCommands = yield* ThreadCommandExecutor.ThreadCommandExecutor;
       const threadViewers = yield* ThreadViewers.ThreadViewers;
+      const managedPolicy = yield* Effect.serviceOption(ManagedPolicy.ManagedPolicy);
       const agentScope = yield* AgentScope;
       const internetAddress = yield* HostProcess.InternetAddress;
       const networkInterfaces = yield* HostProcess.NetworkInterfaces;
@@ -650,6 +656,19 @@ export const layerWithOptions = (
           ).flatMap(([name, config]) => (config.transport ? [name] : [])),
         ),
         toolOverrides: thread.toolOverrides,
+      });
+      const idleCompactionLocked =
+        Option.isSome(managedPolicy) &&
+        managedPolicy.value.settings.lockedPaths.includes("idleCompaction");
+      /** Read when the provider asks, so a thread's own choice and a policy lock both land live. */
+      const idleCompactionFor = Effect.fn("ProviderSessionManagerV2.idleCompactionFor")(function* (
+        threadId: ThreadId,
+      ) {
+        const thread = yield* projectionStore.getThread(threadId);
+        const settings = Option.isSome(serverSettings)
+          ? yield* serverSettings.value.getSettings
+          : DEFAULT_SERVER_SETTINGS;
+        return resolveThreadIdleCompaction(settings, thread, idleCompactionLocked);
       });
       const agentAccessSettings = Effect.fn("ProviderSessionManagerV2.agentAccessSettings")(
         function* (threadId: ThreadId) {
@@ -4246,6 +4265,10 @@ export const layerWithOptions = (
                       input.initialTurnAllowsPromptSuggestions === true,
                     promptSuggestions: promptSuggestionsEnabled,
                     backgroundCompaction: backgroundCompactionEnabled,
+                    // An unreadable thread or settings answer skips the dialog rather than compacting.
+                    idleCompaction: idleCompactionFor(input.threadId).pipe(
+                      Effect.orElseSucceed(() => "off" as const),
+                    ),
                     ...(input.resumeFromSession === undefined
                       ? {}
                       : { resumeFromSession: input.resumeFromSession }),

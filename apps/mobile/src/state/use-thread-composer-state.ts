@@ -528,6 +528,8 @@ export function useThreadComposerState(input: {
           settings: serverConfig.settings,
           text,
           threadIdle,
+          idleCompactionLocked:
+            serverConfig.managedPolicy?.lockedSettings.includes("idleCompaction") ?? false,
           now,
         })
       : null;

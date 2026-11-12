@@ -2,8 +2,8 @@ import { CommandId, MessageId, type RunId, type ThreadId } from "@t3tools/contra
 import { IDLE_COMPACTION_TEXT } from "@t3tools/contracts/orchestrationV2";
 import { type ScheduledTask, scheduledTaskThreadMode } from "@t3tools/contracts/scheduledTask";
 import {
-  resolveIdleCompaction,
   resolveProjectProviderInstanceEnabled,
+  resolveThreadIdleCompaction,
 } from "@t3tools/contracts/settings";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -12,6 +12,7 @@ import * as FiberMap from "effect/FiberMap";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -44,6 +45,9 @@ export const make = Effect.gen(function* () {
   const scheduledTasks = yield* ScheduledTaskService.ScheduledTaskService;
   const backgroundCompactions = yield* BackgroundCompactions;
   const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
+  const policy = yield* ManagedPolicy.ManagedPolicy;
+  // A policy lock outranks a thread's own choice, the same way it clamps the settings it locks.
+  const idleCompactionLocked = policy.settings.lockedPaths.includes("idleCompaction");
 
   /** When the task behind this message next continues the thread, or null to not compact for it. */
   const scheduledContinuation = Effect.fn("IdleCompactionService.scheduledContinuation")(function* (
@@ -80,7 +84,7 @@ export const make = Effect.gen(function* () {
         const claudeInstance = Object.hasOwn(current.providerInstances, thread.providerInstanceId)
           ? current.providerInstances[thread.providerInstanceId]?.driver === "claudeAgent"
           : thread.providerInstanceId === "claudeAgent";
-        const mode = resolveIdleCompaction(current, thread.providerInstanceId);
+        const mode = resolveThreadIdleCompaction(current, thread, idleCompactionLocked);
         if (
           !claudeInstance ||
           mode === "off" ||
@@ -124,7 +128,11 @@ export const make = Effect.gen(function* () {
             contextTransferStatuses: ["pending"],
           },
         );
-        const recordsMode = resolveIdleCompaction(current, records.thread.providerInstanceId);
+        const recordsMode = resolveThreadIdleCompaction(
+          current,
+          records.thread,
+          idleCompactionLocked,
+        );
         if (
           recordsMode === "off" ||
           (recordsMode !== "beforeCacheExpires" && scheduled === null) ||

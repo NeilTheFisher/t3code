@@ -59,6 +59,7 @@ import { useQueuedRunEdit } from "./chat/useQueuedRunEdit";
 import { recallCheckoutIsRepo, rememberCheckoutIsRepo } from "./ChatView.logic";
 import { useLogicalProjectEnvironments } from "../hooks/useLogicalProjectEnvironments";
 import { useStableCallback } from "../hooks/useStableCallback";
+import { useManagedPolicy } from "../state/managedPolicy";
 import { useProjectScriptEditing } from "./chat/useProjectScriptEditing";
 import {
   ThreadDetailsPanelHost,
@@ -105,7 +106,7 @@ import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import type { UsageLimitSourceSnapshots } from "@t3tools/contracts/providerUsageLimits";
 import type { ServerProvider } from "@t3tools/contracts/server";
-import { resolveIdleCompaction } from "@t3tools/contracts/settings";
+import { resolveIdleCompaction, resolveThreadIdleCompaction } from "@t3tools/contracts/settings";
 import { feedbackBannerItem } from "./chat/ComposerFeedback";
 import { freshSessionBannerItem } from "./chat/ComposerFreshSession";
 import { heldComposerSendBannerItem } from "./chat/ComposerHeldSendBanner";
@@ -140,6 +141,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import {
   canResumeThread,
+  deriveProviderSubagentStatus,
   deriveProviderExtensionStatuses,
   deriveReportedModelSelection,
   formatModelSelectionEffort,
@@ -682,6 +684,8 @@ export default function ChatView(props: ChatViewProps) {
     label: "load earlier thread history",
     reportFailure: false,
   });
+  const idleCompactionLocked =
+    useManagedPolicy(environmentId)?.lockedSettings.includes("idleCompaction") ?? false;
   const { environments } = useEnvironments();
   const providersByEnvironment = useEnvironmentProvidersIgnoringCheckedAt();
   const primaryEnvironment = usePrimaryEnvironment();
@@ -3143,16 +3147,46 @@ export default function ChatView(props: ChatViewProps) {
     pendingUserInputs.length > 0;
   // A typed /compact queues behind a running turn, so only the immediate compaction waits for idle.
   const compactDisabled = compactThreadUnavailable || isWorking || missingWorkspace !== null;
+  const idleCompactionInherited = resolveIdleCompaction(
+    settings,
+    activeProviderInstanceId ?? ProviderInstanceId.make("claudeAgent"),
+  );
+  // The shell drops fields it does not model, so read the thread the ask resolves against.
+  const idleCompactionMode =
+    serverProjection === null
+      ? idleCompactionInherited
+      : resolveThreadIdleCompaction(settings, serverProjection.thread, idleCompactionLocked);
+  // Only a Claude thread stores its own choice; every other picker hides the control.
+  const threadIdleCompaction =
+    isServerThread &&
+    serverProjection !== null &&
+    selectedProvider === "claudeAgent" &&
+    !idleCompactionLocked
+      ? idleCompactionMode
+      : null;
+  const handleIdleCompactionChange = useStableCallback((enabled: boolean) => {
+    if (serverProjection === null || !isServerThread) return;
+    void updateThreadMetadata({
+      environmentId,
+      input: {
+        threadId: serverProjection.thread.id,
+        // Off only pins "when you return" where the instance would otherwise compact early;
+        // everywhere else it hands the thread back to its instance.
+        idleCompaction: enabled
+          ? "beforeCacheExpires"
+          : idleCompactionInherited === "beforeCacheExpires"
+            ? "onReturn"
+            : null,
+      },
+    });
+  });
   // The context window is the current conversation's, so neither a handoff destination nor
   // the fresh session armed by /clear inherits it.
   const resumeCompactionDeadlineMs =
     activeContextWindow &&
     pendingHandoff === null &&
     !freshSessionPending &&
-    resolveIdleCompaction(
-      settings,
-      activeProviderInstanceId ?? ProviderInstanceId.make("claudeAgent"),
-    ) !== "off" &&
+    idleCompactionMode !== "off" &&
     !resumeCompactionPermanentlyDismissed &&
     !nativeResumeCompactionDismissed &&
     !compactDisabled &&
@@ -4674,6 +4708,8 @@ export default function ChatView(props: ChatViewProps) {
                                 respondingRequestIds={respondingRequestIds}
                                 runtimeMode={runtimeMode}
                                 defaultRuntimeMode={defaultRuntimeMode}
+                                idleCompaction={threadIdleCompaction}
+                                handleIdleCompactionChange={handleIdleCompactionChange}
                                 lockedProvider={modelPickerLockedProvider}
                                 providerStatuses={providerStatuses as ServerProvider[]}
                                 providerCatalogKnown={serverConfig !== null}
