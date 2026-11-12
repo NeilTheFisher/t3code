@@ -3,6 +3,7 @@ import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
   CommandId,
+  DEFAULT_SERVER_SETTINGS,
   isOrchestrationV2WorkActive,
   ModelSelection,
   type OrchestrationV2AppThread,
@@ -23,6 +24,7 @@ import {
   type OrchestrationV2TurnItem,
   type ProviderThreadId,
   type ProviderTurnId,
+  resolveThreadIdleCompaction,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -58,6 +60,7 @@ import * as DocumentText from "../provider/DocumentText.ts";
 import { ProviderWorkspaceMissingError } from "../provider/Errors.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import {
@@ -560,6 +563,7 @@ export const layerWithOptions = (
       const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
       const threadCommands = yield* ThreadCommandExecutor.ThreadCommandExecutor;
       const threadViewers = yield* ThreadViewers.ThreadViewers;
+      const managedPolicy = yield* Effect.serviceOption(ManagedPolicy.ManagedPolicy);
       const agentScope = yield* AgentScope;
       const portDiscovery = yield* Effect.serviceOption(PortScanner.PortDiscovery);
       const hasListeningAgentServerFor = (threadIds: ReadonlySet<ThreadId>) =>
@@ -591,6 +595,19 @@ export const layerWithOptions = (
             Effect.map((settings) => settings.agentFeedback.mode),
             Effect.orElseSucceed(() => "off" as const),
           );
+      const idleCompactionLocked =
+        Option.isSome(managedPolicy) &&
+        managedPolicy.value.settings.lockedPaths.includes("idleCompaction");
+      /** Read when the provider asks, so a thread's own choice and a policy lock both land live. */
+      const idleCompactionFor = Effect.fn("ProviderSessionManagerV2.idleCompactionFor")(function* (
+        threadId: ThreadId,
+      ) {
+        const thread = yield* projectionStore.getThread(threadId);
+        const settings = Option.isSome(serverSettings)
+          ? yield* serverSettings.value.getSettings
+          : DEFAULT_SERVER_SETTINGS;
+        return resolveThreadIdleCompaction(settings, thread, idleCompactionLocked);
+      });
       const agentAccessSettings = Effect.fn("ProviderSessionManagerV2.agentAccessSettings")(
         function* (threadId: ThreadId) {
           if (Option.isNone(serverSettings))
@@ -3669,6 +3686,10 @@ export const layerWithOptions = (
                     runtimePolicy: input.runtimePolicy,
                     promptSuggestions: promptSuggestionsEnabled,
                     backgroundCompaction: backgroundCompactionEnabled,
+                    // An unreadable thread or settings answer skips the dialog rather than compacting.
+                    idleCompaction: idleCompactionFor(input.threadId).pipe(
+                      Effect.orElseSucceed(() => "off" as const),
+                    ),
                     ...(input.resumeFromSession === undefined
                       ? {}
                       : { resumeFromSession: input.resumeFromSession }),
@@ -3682,8 +3703,7 @@ export const layerWithOptions = (
                             input.initialProviderItemIdentityVersion,
                         }),
                   }),
-                )
-                .pipe(
+                )                .pipe(
                   Effect.provideService(Scope.Scope, sessionScope),
                   // Bound scope close after cleanup; a wedged finalizer must not hold the open lock or interrupter.
                   Effect.onError(() =>
