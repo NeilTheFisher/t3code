@@ -289,14 +289,10 @@ function openCodeStepUsedTokens(tokens: OpenCodeStepUsage["tokens"]): number {
  * totals, so mirror the v2 adapter's input+output split; with no known window the
  * meter falls back to the used-token count.
  */
-function openCodeLiveTokenUsage(
-  tokens: OpenCodeStepUsage["tokens"],
-  contextWindow: number | undefined,
-  updatedAt: string,
-) {
+function openCodeLiveTokenUsage(tokens: OpenCodeStepUsage["tokens"], updatedAt: string) {
   return {
     usedTokens: openCodeStepUsedTokens(tokens),
-    maxTokens: contextWindow ?? null,
+    maxTokens: null,
     inputTokens: tokens.input + tokens.cache.read + tokens.cache.write,
     cachedInputTokens: tokens.cache.read,
     outputTokens: tokens.output,
@@ -1414,14 +1410,14 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
           return ordinal;
         };
 
-        const emitProviderTurn = Effect.fn("emitProviderTurn")(function* (
+        const emitProviderTurn = (
           state: OpenCodeThreadState,
           turn: ActiveOpenCodeTurn,
           status: OrchestrationV2ProviderTurn["status"],
           completedAt: DateTime.Utc | null,
           liveUsageAt: DateTime.Utc | null = null,
           promptDropped = false,
-        ) {
+        ) => {
           // The meter reads the last step's own context size while a turn runs;
           // the accumulated totals above only land when the turn ends.
           const usageUpdatedAt = liveUsageAt ?? completedAt;
@@ -1431,7 +1427,6 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
             turn.usage.partIds.size > 0
               ? openCodeLiveTokenUsage(
                   turn.usage.lastStepTokens,
-                  variantCache.get(turn.modelSelection.model.trim())?.contextWindow,
                   DateTime.formatIso(usageUpdatedAt),
                 )
               : undefined;
@@ -1451,13 +1446,13 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
           };
           Object.assign(turn.providerTurn, providerTurn);
           state.providerTurns.set(String(providerTurn.id), providerTurn);
-          return yield* emitProviderEvent({
+          return emitProviderEvent({
             type: "provider_turn.updated",
             driver: OPENCODE_PROVIDER,
             threadId: turn.threadId,
             providerTurn,
           });
-        });
+        };
 
         /**
          * Publishes the turn's live context size after a step, so the composer meter

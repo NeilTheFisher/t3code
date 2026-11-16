@@ -422,50 +422,58 @@ export function useThreadListActions(): {
       claim,
       undo: async () => {
         try {
-          await runUndoPlan(thread, action, plan);
-        } catch (error) {
-          Dialog.alert(
-            m(msg("Could not undo thread action")),
-            error instanceof Error
-              ? (errorDisplayMessage(error, m) ?? error.message)
-              : m(msg("Try again.")),
-          );
-        }
-      },
-    });
-  const offerBulkUndo = (
-    entries: ReadonlyArray<{
-      readonly thread: EnvironmentThreadShell;
-      readonly claim: ReturnType<typeof ThreadUndo.begin>;
-      readonly plan: ThreadUndo.ThreadUndoPlan;
-    }>,
-    action: "Settled" | "Snoozed" | "Unpinned",
-    sequence: number,
-  ) => {
-    const currentEntries = entries.filter((entry) => entry.claim.isCurrent());
-    if (currentEntries.length === 0) return;
-    if (currentEntries.length === 1) {
-      const only = currentEntries[0]!;
-      offerUndo(only.thread, action, only.claim, only.plan, sequence);
-      return;
-    }
-    let activeEntries = currentEntries;
-    const claim = {
-      isCurrent: () => currentEntries.some((entry) => entry.claim.isCurrent()),
-      finish: () => {
-        activeEntries = currentEntries.filter((entry) => entry.claim.isCurrent());
-        for (const entry of currentEntries) entry.claim.finish();
-      },
-    };
-    showThreadUndoNotice({
-      action,
-      count: currentEntries.length,
-      sequence,
-      claim,
-      undo: async () => {
-        try {
-          await Promise.all(
-            activeEntries.map((entry) => runUndoPlan(entry.thread, action, entry.plan)),
+          let cancelledOnDevice = false;
+          await ThreadUndo.executeThreadUndo(
+            plan,
+            async (step) => {
+              if (
+                cancelledOnDevice &&
+                !ThreadUndo.restoresAfterDeviceCancel(
+                  step,
+                  appAtomRegistry
+                    .get(environmentThreadShells.threadShellsAtom)
+                    .find(
+                      (shell) =>
+                        shell.environmentId === thread.environmentId && shell.id === thread.id,
+                    ),
+                )
+              ) {
+                return true;
+              }
+              switch (step.action) {
+                case "unsettle":
+                  return unsettleThread(thread, step.restoreUnsettledAt, (value) => {
+                    cancelledOnDevice = ThreadUndo.cancelledOnDevice(value);
+                  });
+                case "unsnooze":
+                  return unsnoozeThread(thread);
+                case "pin":
+                  return pinThread(thread, step.orderKey);
+                case "snooze": {
+                  const failureTitle =
+                    action === "Unpinned"
+                      ? m(msg("Could not undo unpin"))
+                      : m(msg("Could not undo settle"));
+                  if (!checkThreadOperationPermission(thread, failureTitle, true)) return false;
+                  const result = await snoozeMutation({
+                    environmentId: thread.environmentId,
+                    input: { threadId: thread.id, snoozedUntil: step.snoozedUntil },
+                  });
+                  if (result._tag === "Failure") {
+                    const error = Cause.squash(result.cause);
+                    Dialog.alert(
+                      m(msg("Could not restore snooze")),
+                      error instanceof Error
+                        ? (errorDisplayMessage(error, m) ?? error.message)
+                        : m(msg("The thread could not be snoozed.")),
+                    );
+                    return false;
+                  }
+                  return true;
+                }
+              }
+            },
+            (result: boolean | undefined) => result === true,
           );
         } catch (error) {
           Dialog.alert(

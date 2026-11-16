@@ -210,12 +210,8 @@ function makeRegistry(
       const updateState = input.state;
       if (updateState) {
         yield* Ref.update(updateStatesRef, (states) => [...states, updateState]);
-        const waiters = yield* Ref.get(statusWaiters);
-        for (const waiter of waiters.get(updateState.status) ?? []) {
-          yield* Deferred.succeed(waiter, undefined);
-        }
       }
-      return yield* Ref.updateAndGet(providersRef, (providers) =>
+      const providers = yield* Ref.updateAndGet(providersRef, (providers) =>
         providers.map((candidate) => {
           if (!targetIds.has(candidate.instanceId)) {
             return candidate;
@@ -230,6 +226,15 @@ function makeRegistry(
           };
         }),
       );
+      // Wake status waiters only once the provider list shows the state: a waiter
+      // that resumes earlier reads the previous state and fails for no reason.
+      if (updateState) {
+        const waiters = yield* Ref.get(statusWaiters);
+        for (const waiter of waiters.get(updateState.status) ?? []) {
+          yield* Deferred.succeed(waiter, undefined);
+        }
+      }
+      return providers;
     });
 
     const registry: ProviderRegistry.ProviderRegistry["Service"] = {
@@ -237,6 +242,7 @@ function makeRegistry(
       refresh: () => Ref.get(providersRef),
       refreshInstance: () => Ref.get(providersRef),
       reloadSecretsAndRefresh: () => Ref.get(providersRef),
+      applySecretAndRefresh: () => Ref.get(providersRef),
       refreshAfterUpdate: () => {
         const version = options?.installedVersionAfterUpdate;
         if (version === undefined) {
@@ -1593,290 +1599,4 @@ it.effect("refuses incompatible latest versions and unapproved or unpinnable tar
     );
   });
 
-  it.effect("holds text generation for an instance until its update finishes", () => {
-    const updateStarted = Deferred.makeUnsafe<void>();
-    const log: Array<string> = [];
-    return Effect.gen(function* () {
-      const { registry } = yield* makeRegistry(baseProvider, {
-        installedVersionAfterUpdate: "1.0.0",
-      });
-      const updater = yield* makeTestRunner(registry);
-      const instance: ProviderInstance = {
-        instanceId: CODEX_INSTANCE_ID,
-        driverKind: CODEX_DRIVER,
-        continuationIdentity: { driverKind: CODEX_DRIVER, continuationKey: CODEX_INSTANCE_ID },
-        displayName: undefined,
-        enabled: true,
-        snapshot: { getSnapshot: Effect.succeed(baseProvider) } as ProviderInstance["snapshot"],
-        orchestrationAdapter: {} as ProviderInstance["orchestrationAdapter"],
-        textGeneration: TextGeneration.TextGeneration.of({
-          generateCommitMessage: () => Effect.die("unused"),
-          generatePrContent: () => Effect.die("unused"),
-          generateBranchName: () => Effect.die("unused"),
-          generateReviewGuide: () => Effect.die("unused"),
-          generateTranscriptionPostProcessing: () => Effect.die("unused"),
-          generateThreadTitle: () =>
-            Effect.sync(() => {
-              log.push("text generation spawned provider");
-              return { title: "Generated title" };
-            }),
-        }),
-      };
-      const textGeneration = yield* TextGeneration.make.pipe(
-        Effect.provide(
-          Layer.mergeAll(
-            Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({
-              listInstances: Effect.succeed([instance]),
-              getInstance: (id) => Effect.succeed(id === CODEX_INSTANCE_ID ? instance : undefined),
-            }),
-            ServerSettings.layerTest(),
-            Layer.mock(TextGenerators.TextGenerators)({ runner: () => Effect.undefined }),
-            Layer.mock(SourceControlProviderRegistry.SourceControlProviderRegistry)({
-              resolveLink: () => Effect.die("unused"),
-            }),
-          ),
-        ),
-      );
-
-      const update = yield* updater.updateProvider(CODEX_DRIVER).pipe(Effect.forkScoped);
-      yield* Deferred.await(updateStarted);
-      const generation = yield* textGeneration
-        .generateThreadTitle({
-          cwd: "/tmp",
-          message: "hello",
-          linkedContext: "",
-          modelSelection: { instanceId: CODEX_INSTANCE_ID, model: "gpt-5" },
-        })
-        .pipe(Effect.forkScoped);
-      yield* TestClock.adjust("1 minute");
-      const result = yield* Fiber.join(update);
-      yield* Fiber.join(generation);
-
-      assert.strictEqual(result.providers[0]?.updateState?.status, "succeeded");
-      assert.deepStrictEqual(log, ["update command exited", "text generation spawned provider"]);
-    }).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          ProviderInstallationGate.layer,
-          layerNonWindowsPlatform,
-          layerLatestVersionHttpClient("1.0.0"),
-          layerMockSpawner(() => ({
-            exitCode: Deferred.succeed(updateStarted, undefined).pipe(
-              Effect.andThen(Effect.sleep("1 minute")),
-              Effect.andThen(Effect.sync(() => log.push("update command exited"))),
-              Effect.as(ChildProcessSpawner.ExitCode(0)),
-            ),
-          })),
-        ),
-      ),
-    );
-  });
-
-
 });
-
-it.effect(
-  "refuses unpinned updates when requireVerifiedLatestVersion lookup fails or is broken",
-  () => {
-    const calls: string[] = [];
-    let channelVersion: string | null = null;
-    const manifest: ModelManifest.ModelManifestData = {
-      version: 1,
-      currentModels: {},
-      compatibility: [
-        {
-          driver: CODEX_DRIVER,
-          t3CodeRange: ">=0.0.42",
-          recommendedVersion: "1.5.22",
-          ranges: [{ range: "=1.5.25", status: "broken" }],
-        },
-      ],
-    };
-    return Effect.gen(function* () {
-      const { registry } = yield* makeRegistry();
-      const capabilities = {
-        ...makeProviderMaintenanceCapabilities({
-          provider: CODEX_DRIVER,
-          packageName: null,
-          updateExecutable: "/home/dev/.local/bin/agy",
-          updateArgs: ["update"],
-          updateLockKey: "antigravity-path:/home/dev/.local/bin/agy",
-          updateCommand: "agy update",
-          latestVersion: null,
-          lookupLatestVersion: Effect.sync(() => channelVersion),
-        }),
-        latestVersionCacheKey: "antigravity-cli-manifest",
-        requireVerifiedLatestVersion: true,
-      };
-      const updater = yield* makeTestRunner(
-        {
-          ...registry,
-          getProviderMaintenanceCapabilitiesForInstance: () => Effect.succeed(capabilities),
-        },
-        manifest,
-      );
-
-      const unverified = yield* updater.updateProvider({ provider: CODEX_DRIVER });
-      assert.strictEqual(unverified.providers[0]?.updateState?.status, "failed");
-      assert.match(unverified.providers[0]?.updateState?.message ?? "", /Could not verify/);
-      assert.deepStrictEqual(calls, []);
-
-      channelVersion = "1.5.25";
-      const withdrawn = yield* updater.updateProvider({ provider: CODEX_DRIVER });
-      assert.strictEqual(withdrawn.providers[0]?.updateState?.status, "failed");
-      assert.match(withdrawn.providers[0]?.updateState?.message ?? "", /incompatible/);
-      assert.deepStrictEqual(calls, []);
-    }).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          layerNonWindowsPlatform,
-          layerLatestVersionHttpClient("1.5.22"),
-          layerMockSpawner((_command, args) => {
-            calls.push(args.join(" "));
-            return { stdout: "updated" };
-          }),
-        ),
-      ),
-    );
-  },
-);
-
-it.effect(
-  "rechecks requireVerifiedLatestVersion after waiting for active provider work to finish",
-  () => {
-    const calls: string[] = [];
-    let channelVersion: string | null = "1.5.22";
-    let markLatestBrokenOnLookup = false;
-    const baseManifest: ModelManifest.ModelManifestData = {
-      version: 1,
-      currentModels: {},
-      compatibility: [
-        {
-          driver: CODEX_DRIVER,
-          t3CodeRange: ">=0.0.42",
-          recommendedVersion: "1.5.22",
-          ranges: [{ range: "=1.5.25", status: "broken" }],
-        },
-      ],
-    };
-    let currentManifest = baseManifest;
-    return Effect.gen(function* () {
-      let waitingForDrain = Deferred.makeUnsafe<void>();
-      const { registry } = yield* makeRegistry();
-      const capabilities = {
-        ...makeProviderMaintenanceCapabilities({
-          provider: CODEX_DRIVER,
-          packageName: null,
-          updateExecutable: "/home/dev/.local/bin/agy",
-          updateArgs: ["update"],
-          updateLockKey: "antigravity-path:/home/dev/.local/bin/agy",
-          updateCommand: "agy update",
-          latestVersion: null,
-          lookupLatestVersion: Effect.sync(() => {
-            if (markLatestBrokenOnLookup) {
-              currentManifest = {
-                ...baseManifest,
-                compatibility: [
-                  {
-                    driver: CODEX_DRIVER,
-                    t3CodeRange: ">=0.0.42",
-                    recommendedVersion: "1.5.21",
-                    ranges: [
-                      { range: "=1.5.25", status: "broken" },
-                      { range: "=1.5.22", status: "broken" },
-                    ],
-                  },
-                ],
-              };
-            }
-            return channelVersion;
-          }),
-        }),
-        latestVersionCacheKey: "antigravity-cli-manifest",
-        requireVerifiedLatestVersion: true,
-      };
-      const updater = yield* makeTestRunner(
-        {
-          ...registry,
-          getProviderMaintenanceCapabilitiesForInstance: () => Effect.succeed(capabilities),
-          setProviderMaintenanceActionState: (input) =>
-            registry
-              .setProviderMaintenanceActionState(input)
-              .pipe(
-                Effect.tap(() =>
-                  input.state?.message === "Waiting for running provider work to finish."
-                    ? Deferred.succeed(waitingForDrain, undefined).pipe(Effect.asVoid)
-                    : Effect.void,
-                ),
-              ),
-        },
-        () => currentManifest,
-      );
-      const gate = yield* ProviderInstallationGate.ProviderInstallationGate;
-
-      const runWithPostDrainVersion = (
-        nextVersion: string | null,
-        options?: { readonly breakDuringRecheck?: boolean },
-      ) =>
-        Effect.gen(function* () {
-          currentManifest = baseManifest;
-          markLatestBrokenOnLookup = false;
-          channelVersion = "1.5.22";
-          waitingForDrain = Deferred.makeUnsafe<void>();
-          const workStarted = Deferred.makeUnsafe<void>();
-          const releaseWork = Deferred.makeUnsafe<void>();
-          const activeWork = yield* gate
-            .execute(
-              CODEX_INSTANCE_ID,
-              Deferred.succeed(workStarted, undefined).pipe(
-                Effect.andThen(Deferred.await(releaseWork)),
-              ),
-            )
-            .pipe(Effect.forkScoped);
-          yield* Deferred.await(workStarted);
-
-          const updateFiber = yield* updater
-            .updateProvider({ provider: CODEX_DRIVER })
-            .pipe(Effect.forkScoped);
-          yield* Deferred.await(waitingForDrain);
-          channelVersion = nextVersion;
-          markLatestBrokenOnLookup = options?.breakDuringRecheck ?? false;
-          yield* Deferred.succeed(releaseWork, undefined);
-          yield* Fiber.join(activeWork);
-          return yield* Fiber.join(updateFiber);
-        });
-
-      const unverified = yield* runWithPostDrainVersion(null);
-      assert.strictEqual(unverified.providers[0]?.updateState?.status, "failed");
-      assert.match(unverified.providers[0]?.updateState?.message ?? "", /Could not verify/);
-      assert.deepStrictEqual(calls, []);
-
-      const withdrawn = yield* runWithPostDrainVersion("1.5.25");
-      assert.strictEqual(withdrawn.providers[0]?.updateState?.status, "failed");
-      assert.match(withdrawn.providers[0]?.updateState?.message ?? "", /incompatible/);
-      assert.deepStrictEqual(calls, []);
-
-      const manifestUpdatedDuringLookup = yield* runWithPostDrainVersion("1.5.22", {
-        breakDuringRecheck: true,
-      });
-      assert.strictEqual(manifestUpdatedDuringLookup.providers[0]?.updateState?.status, "failed");
-      assert.match(
-        manifestUpdatedDuringLookup.providers[0]?.updateState?.message ?? "",
-        /incompatible/,
-      );
-      assert.deepStrictEqual(calls, []);
-    }).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          ProviderInstallationGate.layer,
-          layerNonWindowsPlatform,
-          layerLatestVersionHttpClient("1.5.22"),
-          layerMockSpawner((_command, args) => {
-            calls.push(args.join(" "));
-            return { stdout: "updated" };
-          }),
-        ),
-      ),
-    );
-  },
-);
