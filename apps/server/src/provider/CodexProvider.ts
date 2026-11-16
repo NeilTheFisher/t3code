@@ -806,6 +806,7 @@ const probeCodexAppServerProvider = Effect.fn("probeCodexAppServerProvider")(fun
   readonly environment?: NodeJS.ProcessEnv;
   readonly skipNativeUsage?: boolean;
   readonly startupWorkScope: Scope.Scope;
+  readonly customModels?: ReadonlyArray<CustomModelSetting>;
 }) {
   const spawnedAtMs = DateTime.toEpochMillis(yield* DateTime.now);
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -881,9 +882,8 @@ const probeCodexAppServerProvider = Effect.fn("probeCodexAppServerProvider")(fun
           );
         }),
       ),
-      Effect.tryPromise(() => readCodexModelCache(resolvedHomePath)).pipe(
-        Effect.orElseSucceed(() => undefined),
-      ),
+      // The read swallows its own failures, so this promise cannot reject.
+      Effect.promise(() => readCodexModelCache(resolvedHomePath)),
     ],
     { concurrency: "unbounded" },
   );
@@ -1270,6 +1270,7 @@ export const checkCodexProviderStatus = Effect.fn("checkCodexProviderStatus")(fu
     readonly environment?: NodeJS.ProcessEnv;
     readonly skipNativeUsage?: boolean;
     readonly startupWorkScope: Scope.Scope;
+    readonly customModels?: ReadonlyArray<CustomModelSetting>;
   }) => Effect.Effect<
     CodexAppServerProviderSnapshot,
     CodexErrors.CodexAppServerError,
@@ -1318,6 +1319,7 @@ export const checkCodexProviderStatus = Effect.fn("checkCodexProviderStatus")(fu
     ...(managedAuth ? { skipNativeUsage: true } : {}),
     // The provider's scope, not the probe's: it outlives this check and closes on shutdown.
     startupWorkScope: yield* Scope.Scope,
+    customModels: codexSettings.customModels,
   }).pipe(
     // Process teardown can outlast the work budget without discarding a completed snapshot.
     Effect.timeoutOption(Duration.millis(probeTimeoutMs)),
