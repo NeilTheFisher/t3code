@@ -852,14 +852,6 @@ const SETTINGS_SEARCH_ITEMS = [
     nonMacOnly: true,
   },
   {
-    id: "thread-workspaces",
-    title: "Thread workspaces (beta)",
-    to: "/settings/general",
-    searchTerms: [
-      "workspace group threads personal work office sidebar footer strip drag organize context",
-    ],
-  },
-  {
     id: "auto-settle-inactive-threads",
     title: msg("Auto-settle inactive threads"),
     to: "/settings/threads",
@@ -1010,12 +1002,6 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Rich text composer"),
     to: "/settings/chat",
     searchTerms: [msg("composer rich text tiptap bold italic markdown styled wysiwyg")],
-  },
-  {
-    id: "composer-collapse",
-    title: "Collapse composer on scroll",
-    to: "/settings/chat",
-    searchTerms: ["composer rest resting scroll wheel conversation timeline shrink minimize"],
   },
   {
     id: "send-shortcut",
@@ -1589,14 +1575,6 @@ const SETTINGS_SEARCH_ITEMS = [
   },
   ...sourceControlHostSearchItems(sourceControlClients.definitions),
   {
-    id: "gerrit-credentials",
-    title: "Gerrit HTTP credentials",
-    to: "/settings/source-control",
-    searchTerms: ["gerrit http base url username password credentials replies reviewers"],
-    environmentOnly: true,
-    scope: "environment-defaults",
-  },
-  {
     id: "source-control-writing-style",
     title: msg("Commit and pull request writing"),
     to: "/settings/source-control",
@@ -1898,7 +1876,6 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/labs": null,
   "/settings/about": null,
   "/settings/archived": "project-defaults",
-  "/settings/voice-conversations": null,
 };
 
 const RENAMED_SETTINGS_PATHS: ReadonlyMap<string, SettingsPath> = new Map([

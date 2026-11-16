@@ -2325,7 +2325,6 @@ const AssistantMessageRow = memo(function AssistantMessageRow(props: AssistantMe
             onCiteAssistantText={props.onCiteAssistantText}
             markdownStyles={props.markdownStyles}
             linkHandlers={props.markdownLinkHandlers}
-            reply={message.projectedItem}
             onUseArtifactTemplate={props.onUseArtifactTemplate}
             renderImage={props.renderMarkdownImage}
             skills={props.skills}

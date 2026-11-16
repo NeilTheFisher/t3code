@@ -1685,7 +1685,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
             threadId: turn.threadId,
             providerTurn,
           });
-        });
+        };
 
         const emitRetry = Effect.fnUntraced(function* (
           state: OpenCodeThreadState,

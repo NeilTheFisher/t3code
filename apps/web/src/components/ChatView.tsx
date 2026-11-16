@@ -58,8 +58,8 @@ import {
 import { useQueuedRunEdit } from "./chat/useQueuedRunEdit";
 import { recallCheckoutIsRepo, rememberCheckoutIsRepo } from "./ChatView.logic";
 import { useLogicalProjectEnvironments } from "../hooks/useLogicalProjectEnvironments";
-import { useStableCallback } from "../hooks/useStableCallback";
 import { useManagedPolicy } from "../state/managedPolicy";
+import { useStableCallback } from "../hooks/useStableCallback";
 import { useProjectScriptEditing } from "./chat/useProjectScriptEditing";
 import {
   ThreadDetailsPanelHost,
@@ -220,8 +220,6 @@ import { formatAssistantCitationForComposer } from "../composer-logic";
 import {
   deriveTimelineEntriesFromVisibleTurnItems,
   derivePhase,
-  mergeModelChangeNotices,
-  deriveModelChangeNotices,
   deriveActiveWorkStartedAt,
   deriveCanInterruptRunningThread,
   findLatestTaskList,
@@ -684,8 +682,6 @@ export default function ChatView(props: ChatViewProps) {
     label: "load earlier thread history",
     reportFailure: false,
   });
-  const idleCompactionLocked =
-    useManagedPolicy(environmentId)?.lockedSettings.includes("idleCompaction") ?? false;
   const { environments } = useEnvironments();
   const providersByEnvironment = useEnvironmentProvidersIgnoringCheckedAt();
   const primaryEnvironment = usePrimaryEnvironment();
@@ -1444,6 +1440,28 @@ export default function ChatView(props: ChatViewProps) {
     );
   };
   const handleNewThreadInActiveProjectStable = useStableCallback(handleNewThreadInActiveProject);
+  // Starting a thread in an existing checkout is what links a worktree to a
+  // thread: the thread records that path, so the graph can name it there.
+  const startThreadInWorktree = (input: { path: string; branch: string | null }) => {
+    if (!activeProjectRef) return;
+    void (async () => {
+      const created = await handleNewThread(activeProjectRef, {
+        branch: input.branch,
+        worktreePath: input.path,
+        envMode: "worktree",
+        startFromOrigin: false,
+        replace: true,
+      });
+      if (created === null) {
+        toastManager.add({
+          type: "error",
+          title: "Could not start a thread in that checkout",
+          description: "The checkout could not be opened for a new thread.",
+        });
+      }
+    })();
+  };
+  const startThreadInWorktreeStable = useStableCallback(startThreadInWorktree);
   const projectGroupingSettings = selectProjectGroupingSettings(settings);
   const activeDraftLogicalProjectKey =
     !isServerThread && activeProject
@@ -2945,8 +2963,8 @@ export default function ChatView(props: ChatViewProps) {
     activateRightPanelSurfaceStable,
     addDeviceSurfaceStable,
     addDiffSurfaceStable,
-    addFilesSurfaceStable,
     addGitGraphSurfaceStable,
+    addFilesSurfaceStable,
     addPullRequestSurfaceStable,
     addPullRequestsSurfaceStable,
     addSubagentsSurfaceStable,
@@ -2958,9 +2976,10 @@ export default function ChatView(props: ChatViewProps) {
     keepFileSurfaceStable,
     moveRightPanelSurfacesStable,
     onOpenToolDiffStable,
-    onOpenCommitRangeDiffStable,
     onOpenTurnDiffStable,
+    onOpenCommitRangeDiffStable,
     onOpenWorkingTreeDiffStable,
+    onOpenCheckoutUncommittedStable,
     openChangesFromThreadPanelStable,
     openFileSurfaceStable,
     toggleRightPanelMaximizedStable,
@@ -3147,6 +3166,8 @@ export default function ChatView(props: ChatViewProps) {
     pendingUserInputs.length > 0;
   // A typed /compact queues behind a running turn, so only the immediate compaction waits for idle.
   const compactDisabled = compactThreadUnavailable || isWorking || missingWorkspace !== null;
+  const idleCompactionLocked =
+    useManagedPolicy(environmentId)?.lockedSettings.includes("idleCompaction") ?? false;
   const idleCompactionInherited = resolveIdleCompaction(
     settings,
     activeProviderInstanceId ?? ProviderInstanceId.make("claudeAgent"),
@@ -4164,14 +4185,17 @@ export default function ChatView(props: ChatViewProps) {
       previewScripts={activeProject ? activeProjectScripts : undefined}
       workspace={threadWorkspace}
       filesHead={filesHead}
-      getShortcutContext={getShortcutContextStable}
-      onSendAnnotation={sendPreviewAnnotationStable}
       onCloseSurface={closeRightPanelSurface}
       sideChatParentPanel={sideChatParentPanel}
       onBackToSubagents={subagentsSurfaceAvailable ? addSubagentsSurfaceStable : undefined}
       onOpenInMainView={openSurfaceInMainView}
       onOpenCommitRangeDiff={onOpenCommitRangeDiffStable}
       onOpenWorkingTreeDiff={onOpenWorkingTreeDiffStable}
+      onOpenCheckoutUncommitted={onOpenCheckoutUncommittedStable}
+      projectId={activeProject?.id ?? null}
+      onStartThreadInWorktree={startThreadInWorktreeStable}
+      getShortcutContext={getShortcutContextStable}
+      onSendAnnotation={sendPreviewAnnotationStable}
       terminal={{
         launchContext: activeTerminalLaunchContext ?? null,
         keybindings,
@@ -4472,7 +4496,6 @@ export default function ChatView(props: ChatViewProps) {
                     displayedThreadRef?.environmentId ?? activeThread.environmentId
                   }
                   routeThreadKey={displayedTimelineKey}
-                  threadTitle={activeThread.title}
                   displayThreadKey={displayedTimelineKey}
                   announceTurnStatus={!isProviderSubagent}
                   onOpenToolDiff={parentPanel?.openToolDiff ?? onOpenToolDiffStable}
@@ -4494,7 +4517,6 @@ export default function ChatView(props: ChatViewProps) {
                   markdownCwd={gitCwd ?? undefined}
                   resolvedTheme={resolvedTheme}
                   timestampFormat={timestampFormat}
-                  ttsEnabled={settings.tts.enabled}
                   workspaceRoot={activeWorkspaceRoot}
                   skills={timelineSkills}
                   anchorMessageId={timelineAnchorMessageId}
@@ -4705,11 +4727,11 @@ export default function ChatView(props: ChatViewProps) {
                                 onHeldRequestIdsChange={onHeldRequestIdsChange}
                                 pendingUserInputs={pendingUserInputs}
                                 activePendingIsResponding={activePendingIsResponding}
+                                idleCompaction={threadIdleCompaction}
+                                handleIdleCompactionChange={handleIdleCompactionChange}
                                 respondingRequestIds={respondingRequestIds}
                                 runtimeMode={runtimeMode}
                                 defaultRuntimeMode={defaultRuntimeMode}
-                                idleCompaction={threadIdleCompaction}
-                                handleIdleCompactionChange={handleIdleCompactionChange}
                                 lockedProvider={modelPickerLockedProvider}
                                 providerStatuses={providerStatuses as ServerProvider[]}
                                 providerCatalogKnown={serverConfig !== null}
@@ -5072,8 +5094,9 @@ export default function ChatView(props: ChatViewProps) {
           onDuplicateBrowser={duplicateBrowserSurfaceStable}
           onAddTerminal={addTerminalSurfaceStable}
           onAddDiff={addDiffSurfaceStable}
-          onAddGitGraph={addGitGraphSurfaceStable}
           onAddFiles={addFilesSurfaceStable}
+          onAddGitGraph={addGitGraphSurfaceStable}
+          gitGraphAvailable={activeProject !== null && isGitRepo}
           onAddPullRequest={addPullRequestSurfaceStable}
           onAddPullRequests={addPullRequestsSurfaceStable}
           onAddDevice={addDeviceSurfaceStable}
@@ -5082,7 +5105,6 @@ export default function ChatView(props: ChatViewProps) {
           browserAvailable={canOperatePreview && browserAvailable}
           terminalAvailable={activeProject !== null && canOperateTerminal}
           diffAvailable={isServerThread && diffAvailable}
-          gitGraphAvailable={activeProject !== null && isGitRepo}
           filesAvailable={activeProject !== null}
           pullRequestAvailable={pullRequestSurfaceAvailable}
           pullRequestsAvailable={linkedItemsSurfaceAvailable}

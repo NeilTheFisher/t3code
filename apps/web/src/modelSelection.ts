@@ -1,7 +1,6 @@
 import { resolveTextGenerationProvider } from "@t3tools/client-runtime/provider-instance-settings";
 import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
-  ANTIGRAVITY_DEFAULT_MODEL,
   DEFAULT_TEXT_GENERATION_MODEL,
   DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER,
 } from "@t3tools/contracts/model";
