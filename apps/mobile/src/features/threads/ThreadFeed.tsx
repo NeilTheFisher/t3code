@@ -1684,22 +1684,32 @@ const NarratedAssistantBody = memo(function NarratedAssistantBody(props: {
   readonly isNarrating: boolean;
   readonly activeBlock: number | null;
   readonly environmentId: EnvironmentId;
+  readonly citationSource?: Pick<AssistantCitation, "threadId" | "messageId">;
+  readonly onCiteAssistantText?: (citation: AssistantCitation) => void;
   readonly markdownStyles: MarkdownStyleSet;
   readonly linkHandlers: MarkdownLinkHandlers;
   readonly onUseArtifactTemplate?: ((template: CodexArtifactTemplate) => void) | undefined;
   readonly renderImage: MarkdownImageRenderer;
   readonly skills?: ReadonlyArray<SelectableMarkdownSkill> | undefined;
+  /** The read-aloud button's id for this reply; its text is `markdown`. */
+  readonly readAloudId?: string | undefined;
+  /** The reply is finished, so a selection in it can be read from. */
+  readonly readAloudReadable?: boolean;
 }) {
   if (!props.isNarrating) {
     return (
       <AssistantMarkdownContent
         markdown={props.markdown}
         environmentId={props.environmentId}
+        citationSource={props.citationSource}
+        onCiteAssistantText={props.onCiteAssistantText}
         markdownStyles={props.markdownStyles}
         linkHandlers={props.linkHandlers}
         onUseArtifactTemplate={props.onUseArtifactTemplate}
         renderImage={props.renderImage}
         skills={props.skills}
+        readAloudId={props.readAloudId}
+        readAloudReadable={props.readAloudReadable}
       />
     );
   }
@@ -2252,7 +2262,6 @@ const AssistantMessageRow = memo(function AssistantMessageRow(props: AssistantMe
             onCiteAssistantText={props.onCiteAssistantText}
             markdownStyles={props.markdownStyles}
             linkHandlers={props.markdownLinkHandlers}
-            reply={message.projectedItem}
             onUseArtifactTemplate={props.onUseArtifactTemplate}
             renderImage={props.renderMarkdownImage}
             skills={props.skills}

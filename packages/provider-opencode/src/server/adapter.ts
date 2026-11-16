@@ -1562,7 +1562,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
             threadId: turn.threadId,
             providerTurn,
           });
-        });
+        };
 
         // Background compaction starts from usage a running turn reports after each step.
         const reportRunningUsage = Effect.fnUntraced(function* (

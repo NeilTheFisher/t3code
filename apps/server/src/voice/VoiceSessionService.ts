@@ -140,7 +140,7 @@ const make = Effect.gen(function* () {
 
   // The old provider credential has no consumer after this migration. Remove it
   // during service startup so upgrading does not leave an unused xAI key behind.
-  yield* secretStore.remove(LEGACY_XAI_VOICE_API_KEY_SECRET).pipe(Effect.catch(() => Effect.void));
+  yield* secretStore.remove(LEGACY_XAI_VOICE_API_KEY_SECRET).pipe(Effect.ignore);
 
   const readCredential = secretStore.get(OPENAI_REALTIME_API_KEY_SECRET).pipe(
     Effect.mapError(() => secretStoreFailure("OpenAI Realtime")),
@@ -209,19 +209,21 @@ const make = Effect.gen(function* () {
         },
       }),
       Effect.mapError(
-        () =>
+        (cause) =>
           new VoiceApiError({
             reason: "upstream_unavailable",
             message: "T3 Code could not prepare the OpenAI Realtime request.",
+            cause,
           }),
       ),
     );
     const response = yield* httpClient.execute(request).pipe(
       Effect.mapError(
-        () =>
+        (cause) =>
           new VoiceApiError({
             reason: "upstream_unavailable",
             message: "T3 Code could not reach the OpenAI Realtime API.",
+            cause,
           }),
       ),
     );
@@ -242,10 +244,11 @@ const make = Effect.gen(function* () {
       response,
     ).pipe(
       Effect.mapError(
-        () =>
+        (cause) =>
           new VoiceApiError({
             reason: "upstream_unavailable",
             message: "OpenAI returned an invalid Realtime session credential.",
+            cause,
           }),
       ),
     );
@@ -307,19 +310,21 @@ const make = Effect.gen(function* () {
         client_model: "gpt-realtime-2.1-mini",
       }),
       Effect.mapError(
-        () =>
+        (cause) =>
           new VoiceApiError({
             reason: "invalid_web_tool_request",
             message: "T3 Code could not prepare the Parallel Search request.",
+            cause,
           }),
       ),
     );
     const response = yield* httpClient.execute(request).pipe(
       Effect.mapError(
-        () =>
+        (cause) =>
           new VoiceApiError({
             reason: "web_tool_unavailable",
             message: "T3 Code could not reach Parallel Search.",
+            cause,
           }),
       ),
     );
@@ -328,10 +333,11 @@ const make = Effect.gen(function* () {
     }
     const result = yield* HttpClientResponse.schemaBodyJson(ParallelSearchResponse)(response).pipe(
       Effect.mapError(
-        () =>
+        (cause) =>
           new VoiceApiError({
             reason: "web_tool_unavailable",
             message: "Parallel Search returned an invalid response.",
+            cause,
           }),
       ),
     );
@@ -379,19 +385,21 @@ const make = Effect.gen(function* () {
         client_model: "gpt-realtime-2.1-mini",
       }),
       Effect.mapError(
-        () =>
+        (cause) =>
           new VoiceApiError({
             reason: "invalid_web_tool_request",
             message: "T3 Code could not prepare the Parallel Extract request.",
+            cause,
           }),
       ),
     );
     const response = yield* httpClient.execute(request).pipe(
       Effect.mapError(
-        () =>
+        (cause) =>
           new VoiceApiError({
             reason: "web_tool_unavailable",
             message: "T3 Code could not reach Parallel Extract.",
+            cause,
           }),
       ),
     );
@@ -400,10 +408,11 @@ const make = Effect.gen(function* () {
     }
     const result = yield* HttpClientResponse.schemaBodyJson(ParallelExtractResponse)(response).pipe(
       Effect.mapError(
-        () =>
+        (cause) =>
           new VoiceApiError({
             reason: "web_tool_unavailable",
             message: "Parallel Extract returned an invalid response.",
+            cause,
           }),
       ),
     );

@@ -1,3 +1,4 @@
+// oxlint-disable t3code/no-mock-soup-in-tests -- the render-tree test stubs the mount effect so it can inspect the provider tree.
 import { Children, isValidElement, type ReactElement, type ReactNode } from "react";
 import { RouterProvider } from "@tanstack/react-router";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -6,6 +7,7 @@ import { ElectronBrowserHost } from "./browser/ElectronBrowserHost";
 import { MiniPlayerBar } from "./components/chat/MiniPlayerBar";
 import { QuitHoldOverlay } from "./components/QuitHoldOverlay";
 import { VoiceSessionProvider } from "./components/voice/VoiceSession";
+import { I18nProvider } from "./i18n/I18nProvider";
 import { AppAtomRegistryProvider } from "./rpc/atomRegistry";
 import type { AppRouter } from "./router";
 import { AppRoot } from "./AppRoot";
@@ -19,18 +21,23 @@ describe("AppRoot", () => {
   it("shares the application atom registry with routed UI and renderer-wide desktop hosts", () => {
     const root = AppRoot({ router: {} as AppRouter });
 
-    expect(root.type).toBe(AppAtomRegistryProvider);
-    const providerChildren = Children.toArray(
+    // I18nProvider wraps the registry so translated strings exist before any route renders.
+    expect(root.type).toBe(I18nProvider);
+    const i18nChildren = Children.toArray(
       (root as ReactElement<{ readonly children: ReactNode }>).props.children,
     );
-    expect(providerChildren).toHaveLength(1);
-    expect(isValidElement(providerChildren[0]) && providerChildren[0].type).toBe(
+    expect(i18nChildren).toHaveLength(1);
+    const registry = i18nChildren[0] as ReactElement<{ readonly children: ReactNode }>;
+    expect(registry.type).toBe(AppAtomRegistryProvider);
+    const providerChildren = Children.toArray(registry.props.children);
+    expect(providerChildren).toHaveLength(2);
+    expect(isValidElement(providerChildren[1]) && providerChildren[1].type).toBe(
       VoiceSessionProvider,
     );
 
     const children = Children.toArray(
       (
-        providerChildren[0] as ReactElement<{
+        providerChildren[1] as ReactElement<{
           readonly children: ReactNode;
         }>
       ).props.children,

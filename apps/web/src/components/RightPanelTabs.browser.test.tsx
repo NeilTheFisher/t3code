@@ -130,6 +130,8 @@ function panel(
   const noop = () => {};
   const props: RightPanelTabsProps = {
     mode: "inline",
+    onAddGitGraph: noop,
+    gitGraphAvailable: false,
     keybindings: [],
     getShortcutContext: () => ({
       terminalFocus: false,
