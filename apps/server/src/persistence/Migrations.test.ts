@@ -256,7 +256,7 @@ describe("runMigrations", () => {
   it.effect("strips image bytes stored before #49136 from tool rows with a viewedImagePath", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
-      yield* runMigrations({ toMigrationInclusive: 135 });
+      yield* runMigrations({ toMigrationInclusive: 134 });
       const data = "iVBORw0KGgo".padEnd(4096, "A");
       const payload = {
         id: "item-read",
@@ -319,7 +319,6 @@ it.effect("registers every migration file", () =>
       const match = /^(\d+)_(\w+)\.ts$/.exec(name);
       return match ? [[Number(match[1]), match[2]] as const] : [];
     });
-    assert.deepStrictEqual(
     // The fork keeps two ids (36, 37) as already-applied no-ops with no file, so
     // only ids that do have a migration file can be compared against the files.
     const fileIds = new Set(files.map(([id]) => id));

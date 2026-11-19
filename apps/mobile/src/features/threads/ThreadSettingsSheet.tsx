@@ -50,12 +50,7 @@ import {
   type ReactNode,
   useCallback,
 } from "react";
-import {
-  Alert,
-  Pressable,
-  ScrollView,
-  View,
-} from "react-native";
+import { Alert, Pressable, ScrollView, View } from "react-native";
 import { READABLE_WIDTH_STYLE, ROW_MIN_HEIGHT } from "../../components/ui/listMetrics";
 import { RefreshControl } from "../../components/ui/RefreshControl";
 import Animated, {
@@ -696,7 +691,6 @@ function ThreadSettingsSessionProvider(
     });
   };
 
-
   const pressModel = useCallback(
     (option: ModelOption) => {
       if (props.serverConfig && props.hasStartedSession && props.selectedModel) {
@@ -713,7 +707,7 @@ function ThreadSettingsSessionProvider(
       }
       void Haptics.selectionAsync();
       if (isApplied(option) || option.key !== pendingModel?.key) {
-        setPendingPrompt(null);
+        setStagedPrompt(null);
       }
       setPendingModel((current) =>
         pendingModelAfterPress({
@@ -732,7 +726,6 @@ function ThreadSettingsSessionProvider(
       props.selectedModel,
       props.serverConfig,
       setPendingModel,
-      setPendingPrompt,
     ],
   );
 

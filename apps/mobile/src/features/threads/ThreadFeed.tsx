@@ -200,6 +200,7 @@ import { MARKDOWN_IMAGE_MAX_WIDTH, resolveMarkdownImageDisplaySize } from "./mar
 import { FilePreviewModal, type FilePreviewSource } from "../../components/ui/FilePreviewModal";
 import { inlineFilePreviewKind, isPdfFile } from "../../lib/filePreview";
 import { ThreadInlineFilePreview } from "./ThreadInlineFilePreview";
+
 import { flattenThemeColor, themeColorWithContrast } from "../../lib/mobileTheme";
 import { PresentationSource } from "../../components/ui/NativePresentation";
 import { NativeScrollViewMarker } from "../../native/NativeScrollViewMarker";
@@ -1688,6 +1689,8 @@ const NarratedAssistantBody = memo(function NarratedAssistantBody(props: {
   readonly isNarrating: boolean;
   readonly activeBlock: number | null;
   readonly environmentId: EnvironmentId;
+  readonly citationSource?: Pick<AssistantCitation, "threadId" | "messageId">;
+  readonly onCiteAssistantText?: (citation: AssistantCitation) => void;
   readonly markdownStyles: MarkdownStyleSet;
   readonly linkHandlers: MarkdownLinkHandlers;
   readonly onUseArtifactTemplate?: ((template: CodexArtifactTemplate) => void) | undefined;
@@ -1699,6 +1702,8 @@ const NarratedAssistantBody = memo(function NarratedAssistantBody(props: {
       <AssistantMarkdownContent
         markdown={props.markdown}
         environmentId={props.environmentId}
+        citationSource={props.citationSource}
+        onCiteAssistantText={props.onCiteAssistantText}
         markdownStyles={props.markdownStyles}
         linkHandlers={props.linkHandlers}
         onUseArtifactTemplate={props.onUseArtifactTemplate}
@@ -3419,19 +3424,6 @@ export const ThreadFeed = memo(function ThreadFeed(props: ThreadFeedProps) {
   const [retainedMediaRowId, setRetainedMediaRowId] = useState<string | null>(null);
   const focused = useIsFocused();
   if (!focused && retainedMediaRowId !== null) setRetainedMediaRowId(null);
-  const onOpenTurnDiff = useCallback(
-    (checkpoint: ThreadCheckpointSummary) => {
-      setReviewSelectedSectionId(
-        scopedThreadKey(props.environmentId, props.threadId),
-        getReviewSectionIdForCheckpoint(checkpoint),
-      );
-      navigation.navigate("ThreadReview", {
-        environmentId: props.environmentId,
-        threadId: props.threadId,
-      });
-    },
-    [navigation, props.environmentId, props.threadId],
-  );
   // State-only: re-renders the feed when the narration head crosses a block, not on every tick.
   const narration = useThreadTtsNarration(props.threadId);
   const narratingMessageId = narration?.messageId ?? null;

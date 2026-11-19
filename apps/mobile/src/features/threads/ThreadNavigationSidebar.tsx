@@ -2,10 +2,7 @@ import { useGT, useMessages } from "gt-react-native";
 import { useActiveNewTask } from "../../state/active-new-task";
 import { ThreadUndoNotice } from "../home/ThreadUndoNotice";
 import { useAndroidControlSizing } from "../../components/ui/useAndroidControlSizing";
-import {
-  pickableProjectGroups,
-  resolveScratchProjectScopeKey,
-} from "@t3tools/client-runtime/state/project-grouping";
+import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
 import {
   useAppearancePreferences,
   useAndroidFloatingTabs,
@@ -37,13 +34,12 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { useBarInset } from "../../components/ui/useBarInset";
 import { scopedProjectKey, scopedThreadKey } from "../../lib/scopedEntities";
-import { useProjects, useNavigationThreadShells } from "../../state/entities";
+import { useProjects } from "../../state/entities";
 import {
   searchThreadShellsAtom,
   steadyNavigationThreadShellsAtom,
   useThreadListOnScreen,
 } from "../../state/threads";
-import { useThreadSearch } from "../../state/queries";
 import { useThreadListV2ShelfPreferences } from "./use-thread-list-v2-shelf-preferences";
 import { useThreadListNow } from "./use-thread-list-now";
 import { usePendingThreadOrder } from "../../state/thread-order";
@@ -71,14 +67,12 @@ import { useHomeListOptions } from "../home/home-list-options";
 import { useAtomValueWhileVisible } from "../home/home-route-visibility";
 import {
   buildHomeListFilterMenuItems,
-  homeListFilterEnvironments,
   UNSORTED_WORKSPACE_FILTER,
 } from "../home/home-list-filter-menu";
 import {
   buildHomeProjectScopes,
   homeProjectIconFallbacksByKey,
   resolveHomeProjectFilterScope,
-  sortHomeProjectScopes,
 } from "../home/homeThreadList";
 import { useHomeWorkspaces } from "../home/useHomeWorkspaces";
 import { HomeWorkspaceRoot } from "../home/HomeWorkspaceContext";
@@ -240,12 +234,11 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   const { options, setSelectedEnvironmentId, setSelectedProjectKey, setSelectedWorkspaceId } =
     useHomeListOptions(availableEnvironmentIds, availableWorkspaceIds);
   const selectedWorkspaceId = options.selectedWorkspaceId;
-  const visibleThreads = useMemo(() => {
+  const workspaceVisibleThreads = useMemo(() => {
     if (selectedWorkspaceId === null) return launchingThreads;
     return launchingThreads.filter((thread) => {
       const settings = workspaceSettingsByEnvironment.get(thread.environmentId);
-      const assigned =
-        settings === undefined ? null : threadWorkspaceIdForThread(thread, settings);
+      const assigned = settings === undefined ? null : threadWorkspaceIdForThread(thread, settings);
       return selectedWorkspaceId === UNSORTED_WORKSPACE_FILTER
         ? assigned === null
         : assigned === selectedWorkspaceId;
@@ -263,12 +256,6 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
           )
         ? [options.selectedEnvironmentId]
         : [];
-  // A legacy per-environment scratch key resolves here on every render; the stored
-  // value is only rewritten when the user picks a filter.
-  const resolvedProjectKey = resolveScratchProjectScopeKey(options.selectedProjectKey, projects, {
-    sidebarProjectGroupingMode: options.projectGroupingMode,
-    sidebarProjectGroupingOverrides: {},
-  });
   const projectScopes = useMemo(
     () =>
       buildHomeProjectScopes(
@@ -400,7 +387,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     contentOnlyThreadKeys,
     olderSettledShelf,
   } = useThreadListV2({
-    threads: visibleThreads,
+    threads: workspaceVisibleThreads,
     pendingTasks,
     environmentId: options.selectedEnvironmentId,
     projectRefs: selectedProjectScope === null ? null : selectedProjectScope.projectRefs,
@@ -783,7 +770,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
             selectedWorkspaceId,
             onEnvironmentChange: setSelectedEnvironmentId,
             onProjectChange: setSelectedProjectKey,
-            ...(visibleThreads.length > 0 && !selectionMode
+            ...(workspaceVisibleThreads.length > 0 && !selectionMode
               ? { onSelectThreads: () => startSelection() }
               : {}),
             onWorkspaceChange: setSelectedWorkspaceId,
@@ -842,57 +829,57 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   if (Platform.OS === "ios") {
     return (
       <HomeWorkspaceRoot onFileThreadInWorkspace={fileThreadInWorkspace}>
-      <>
-        {header}
-        <View ref={bindContainer} className="flex-1">
-          <SwipeableScrollGateProvider enabled={swipeEnabled}>
-            <GestureDetector gesture={sidebarScrollGesture}>
-              <AnimatedLegendList
-                ref={listRef}
-                onLayout={shelfAnchor.sync}
-                onLoad={shelfAnchor.sync}
-                renderScrollComponent={NativeScrollView}
-                itemLayoutAnimation={THREAD_LIST_ROW_LAYOUT}
-                data={listItems}
-                drawDistance={500}
-                estimatedItemSize={64}
-                maintainVisibleContentPosition={maintainVisibleContentPosition}
-                extraData={listExtraData}
-                getItemType={(item) =>
-                  item.type === "v2-thread" ? `v2-thread:${item.item.variant}` : item.type
-                }
-                itemsAreEqual={sidebarItemsAreEqual}
-                keyExtractor={(item) => item.key}
-                renderItem={renderListItem}
-                automaticallyAdjustsScrollIndicatorInsets
-                // The column lays the list under its bar, glass or solid; UIKit insets it past both.
-                contentInsetAdjustmentBehavior="automatic"
-                contentContainerStyle={[
-                  styles.threadListContent,
-                  {
-                    paddingBottom: iosListPaddingBottom,
-                    paddingTop: 6,
-                  },
-                ]}
-                keyboardDismissMode="on-drag"
-                keyboardShouldPersistTaps="handled"
-                {...scrollGateHandlers}
-                recycleItems
-                scrollEventThrottle={16}
-                showsVerticalScrollIndicator={false}
-                style={styles.threadList}
-                ListEmptyComponent={listEmpty}
-              />
-            </GestureDetector>
-          </SwipeableScrollGateProvider>
-          <ThreadUndoNotice
-            visible={props.visible}
-            onOpenThread={props.onOpenThread}
-            onClearanceChange={setNoticeClearance}
-            selectionBar={selectionBar}
-          />
-        </View>
-      </>
+        <>
+          {header}
+          <View ref={bindContainer} className="flex-1">
+            <SwipeableScrollGateProvider enabled={swipeEnabled}>
+              <GestureDetector gesture={sidebarScrollGesture}>
+                <AnimatedLegendList
+                  ref={listRef}
+                  onLayout={shelfAnchor.sync}
+                  onLoad={shelfAnchor.sync}
+                  renderScrollComponent={NativeScrollView}
+                  itemLayoutAnimation={THREAD_LIST_ROW_LAYOUT}
+                  data={listItems}
+                  drawDistance={500}
+                  estimatedItemSize={64}
+                  maintainVisibleContentPosition={maintainVisibleContentPosition}
+                  extraData={listExtraData}
+                  getItemType={(item) =>
+                    item.type === "v2-thread" ? `v2-thread:${item.item.variant}` : item.type
+                  }
+                  itemsAreEqual={sidebarItemsAreEqual}
+                  keyExtractor={(item) => item.key}
+                  renderItem={renderListItem}
+                  automaticallyAdjustsScrollIndicatorInsets
+                  // The column lays the list under its bar, glass or solid; UIKit insets it past both.
+                  contentInsetAdjustmentBehavior="automatic"
+                  contentContainerStyle={[
+                    styles.threadListContent,
+                    {
+                      paddingBottom: iosListPaddingBottom,
+                      paddingTop: 6,
+                    },
+                  ]}
+                  keyboardDismissMode="on-drag"
+                  keyboardShouldPersistTaps="handled"
+                  {...scrollGateHandlers}
+                  recycleItems
+                  scrollEventThrottle={16}
+                  showsVerticalScrollIndicator={false}
+                  style={styles.threadList}
+                  ListEmptyComponent={listEmpty}
+                />
+              </GestureDetector>
+            </SwipeableScrollGateProvider>
+            <ThreadUndoNotice
+              visible={props.visible}
+              onOpenThread={props.onOpenThread}
+              onClearanceChange={setNoticeClearance}
+              selectionBar={selectionBar}
+            />
+          </View>
+        </>
       </HomeWorkspaceRoot>
     );
   }
@@ -900,66 +887,66 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
   // Android: the bar floats below the list.
   return (
     <HomeWorkspaceRoot onFileThreadInWorkspace={fileThreadInWorkspace}>
-    <View testID="thread-navigation-sidebar" className="flex-1 bg-header">
-      <View
-        ref={bindContainer}
-        className="flex-1"
-        style={{
-          marginHorizontal: 4,
-          paddingBottom: insets.bottom,
-          backgroundColor: drawerColor,
-          borderTopLeftRadius: 28,
-          borderTopRightRadius: 28,
-          overflow: "hidden",
-        }}
-      >
-        {listItems.length === 0 ? (
-          <View className="flex-1 items-center justify-center">{listEmpty}</View>
-        ) : (
-          <SwipeableScrollGateProvider enabled={swipeEnabled}>
-            <GestureDetector gesture={sidebarScrollGesture}>
-              {/* oxlint-disable-next-line t3code/require-registered-list-scroll -- The Android sidebar has no native header to register with. */}
-              <AnimatedLegendList
-                ref={listRef}
-                onLayout={shelfAnchor.sync}
-                onLoad={shelfAnchor.sync}
-                itemLayoutAnimation={THREAD_LIST_ROW_LAYOUT}
-                data={listItems}
-                drawDistance={500}
-                estimatedItemSize={64}
-                maintainVisibleContentPosition={maintainVisibleContentPosition}
-                extraData={listExtraData}
-                getItemType={(item) =>
-                  item.type === "v2-thread" ? `v2-thread:${item.item.variant}` : item.type
-                }
-                itemsAreEqual={sidebarItemsAreEqual}
-                keyExtractor={(item) => item.key}
-                renderItem={renderListItem}
-                contentContainerStyle={{
-                  paddingBottom: androidListPaddingBottom,
-                  paddingTop: 6,
-                }}
-                keyboardDismissMode="on-drag"
-                keyboardShouldPersistTaps="handled"
-                {...scrollGateHandlers}
-                recycleItems
-                scrollEventThrottle={16}
-                showsVerticalScrollIndicator={false}
-                style={styles.threadList}
-                ListEmptyComponent={listEmpty}
-              />
-            </GestureDetector>
-          </SwipeableScrollGateProvider>
-        )}
+      <View testID="thread-navigation-sidebar" className="flex-1 bg-header">
+        <View
+          ref={bindContainer}
+          className="flex-1"
+          style={{
+            marginHorizontal: 4,
+            paddingBottom: insets.bottom,
+            backgroundColor: drawerColor,
+            borderTopLeftRadius: 28,
+            borderTopRightRadius: 28,
+            overflow: "hidden",
+          }}
+        >
+          {listItems.length === 0 ? (
+            <View className="flex-1 items-center justify-center">{listEmpty}</View>
+          ) : (
+            <SwipeableScrollGateProvider enabled={swipeEnabled}>
+              <GestureDetector gesture={sidebarScrollGesture}>
+                {/* oxlint-disable-next-line t3code/require-registered-list-scroll -- The Android sidebar has no native header to register with. */}
+                <AnimatedLegendList
+                  ref={listRef}
+                  onLayout={shelfAnchor.sync}
+                  onLoad={shelfAnchor.sync}
+                  itemLayoutAnimation={THREAD_LIST_ROW_LAYOUT}
+                  data={listItems}
+                  drawDistance={500}
+                  estimatedItemSize={64}
+                  maintainVisibleContentPosition={maintainVisibleContentPosition}
+                  extraData={listExtraData}
+                  getItemType={(item) =>
+                    item.type === "v2-thread" ? `v2-thread:${item.item.variant}` : item.type
+                  }
+                  itemsAreEqual={sidebarItemsAreEqual}
+                  keyExtractor={(item) => item.key}
+                  renderItem={renderListItem}
+                  contentContainerStyle={{
+                    paddingBottom: androidListPaddingBottom,
+                    paddingTop: 6,
+                  }}
+                  keyboardDismissMode="on-drag"
+                  keyboardShouldPersistTaps="handled"
+                  {...scrollGateHandlers}
+                  recycleItems
+                  scrollEventThrottle={16}
+                  showsVerticalScrollIndicator={false}
+                  style={styles.threadList}
+                  ListEmptyComponent={listEmpty}
+                />
+              </GestureDetector>
+            </SwipeableScrollGateProvider>
+          )}
+        </View>
+        {header}
+        <ThreadUndoNotice
+          visible={props.visible}
+          onOpenThread={props.onOpenThread}
+          onClearanceChange={setNoticeClearance}
+          selectionBar={selectionBar}
+        />
       </View>
-      {header}
-      <ThreadUndoNotice
-        visible={props.visible}
-        onOpenThread={props.onOpenThread}
-        onClearanceChange={setNoticeClearance}
-        selectionBar={selectionBar}
-      />
-    </View>
     </HomeWorkspaceRoot>
   );
 }

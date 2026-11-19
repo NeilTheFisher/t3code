@@ -1,5 +1,6 @@
 import * as AssetSigner from "../../assets/AssetSigner.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
+import * as DateTime from "effect/DateTime";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
@@ -9,8 +10,10 @@ import {
   CommandId,
   EnvironmentId,
   NodeId,
+  OrchestrationSearchThreadsResult,
   OrchestratorMcpThreadReadResult,
   ProviderDriverKind,
+  ProjectId,
   ProviderInstanceId,
   RunId,
   ThreadId,
@@ -49,6 +52,7 @@ import * as ProviderRegistry from "../../provider/ProviderRegistry.ts";
 import * as SecretRequests from "../../secrets/SecretRequests.ts";
 import * as RemoteDelegation from "../../peer/RemoteDelegation.ts";
 import * as ScheduledTaskService from "../../scheduledTasks/ScheduledTaskService.ts";
+import { ScheduledTask, ScheduledTaskError } from "@t3tools/contracts";
 import * as ServerSettings from "../../serverSettings.ts";
 import * as McpHttpServer from "../McpHttpServer.ts";
 import * as McpInvocationContext from "../McpInvocationContext.ts";
@@ -70,12 +74,30 @@ const declaredFailure = (result: McpSchema.CallToolResult) => {
   return result.isError === true && text?.type === "text" ? JSON.parse(text.text) : undefined;
 };
 import { htmlRenderFromToolItem } from "@t3tools/shared/toolOutput";
+import { pinOrderKeyBetween } from "@t3tools/shared/pinOrderKey";
 
 const decodeMcpAttachmentInput = Schema.decodeUnknownEffect(McpAttachmentInput);
 const decodeThreadReadResult = Schema.decodeUnknownEffect(OrchestratorMcpThreadReadResult);
+const decodeThreadSearchResult = Schema.decodeUnknownEffect(OrchestrationSearchThreadsResult);
 
 const layerThreadToolkit = McpHttpServer.layerThreadToolkit.pipe(
-  Layer.provide(Layer.mock(ThreadSearch.ThreadSearch)({})),
+  Layer.provide(
+    Layer.mock(ThreadSearch.ThreadSearch)({
+      searchThreads: () =>
+        Effect.succeed({
+          matches: [ThreadId.make("mcp-core-thread"), ThreadId.make("earlier-thread")].map(
+            (id) => ({
+              threadId: id,
+              projectId: ProjectId.make("project:mcp-test"),
+              title: "Release notes",
+              source: "title" as const,
+              snippet: "",
+              messageCreatedAt: null,
+            }),
+          ),
+        }),
+    }),
+  ),
   Layer.provide(Layer.mock(ScheduledTaskService.ScheduledTaskService)({})),
   Layer.provide(Layer.mock(PeerForwarding.PeerForwarding)({})),
   Layer.provide(Layer.mock(PeerLinkRequests.PeerLinkRequests)({})),
@@ -1121,7 +1143,7 @@ it.effect.each(["t3_thread_interrupt", "t3_workflow_stop"])(
           Layer.provide(Layer.mock(PeerForwarding.PeerForwarding)({})),
           Layer.provide(Layer.mock(PeerLinkRequests.PeerLinkRequests)({})),
           Layer.provide(Layer.mock(PeerLinks.PeerLinks)({})),
-        Layer.provide(ServerSettings.layerTest()),
+          Layer.provide(ServerSettings.layerTest()),
         ),
       ),
     ),
@@ -1506,7 +1528,7 @@ it.effect(
           Layer.provide(Layer.mock(PeerForwarding.PeerForwarding)({})),
           Layer.provide(Layer.mock(PeerLinkRequests.PeerLinkRequests)({})),
           Layer.provide(Layer.mock(PeerLinks.PeerLinks)({})),
-        Layer.provide(ServerSettings.layerTest()),
+          Layer.provide(ServerSettings.layerTest()),
           Layer.provide(Layer.mock(RemoteDelegation.RemoteDelegation)({})),
         ),
       ),
