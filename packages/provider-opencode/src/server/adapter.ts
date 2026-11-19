@@ -281,10 +281,6 @@ function accumulateOpenCodeStepUsage(
 }
 
 /** The tokens one step's report counts as the current context size. */
-function openCodeStepUsedTokens(tokens: OpenCodeStepUsage["tokens"]): number {
-  return tokens.input + tokens.cache.read + tokens.cache.write + tokens.output;
-}
-
 // The last step's prompt plus output is the context the next request starts from.
 function openCodeContextUsage(
   lastStep: OpenCodeStepUsage | null,
@@ -1614,7 +1610,6 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
                 : providerRef(turn.nativeUserMessageId, "weak"),
             status,
             completedAt,
-            ...(tokenUsage === undefined ? {} : { tokenUsage }),
             ...(promptDropped ? { promptDropped: true } : {}),
             ...(completedAt === null
               ? {}
@@ -1651,7 +1646,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
             threadId: turn.threadId,
             providerTurn,
           });
-        };
+        });
 
         // Background compaction starts from usage a running turn reports after each step.
         const reportRunningUsage = Effect.fnUntraced(function* (
@@ -1665,7 +1660,19 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
             !(yield* backgroundCompactionEnabled)
           )
             return;
-          yield* emitProviderTurn(state, turn, "running", null, false, yield* DateTime.now);
+          yield* emitProviderTurn(state, turn, "running", null, null, false, yield* DateTime.now);
+        });
+
+        /**
+         * Publishes the turn's live context size after a step, so the composer meter
+         * moves as the turn runs instead of only when it ends.
+         */
+        const emitLiveProviderTurn = Effect.fnUntraced(function* (
+          state: OpenCodeThreadState,
+          turn: ActiveOpenCodeTurn,
+        ) {
+          if (turn.usage.lastStepTokens === undefined) return;
+          yield* emitProviderTurn(state, turn, "running", null, null, false, yield* DateTime.now);
         });
 
         const emitTextPart = Effect.fnUntraced(function* (
@@ -3022,6 +3029,7 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
           });
           // The pre-compaction step would otherwise settle the turn as its newest usage.
           turn.usage.lastStep = null;
+          turn.usage.lastStepTokens = undefined;
           if (state.providerThread.contextUsage !== null) {
             yield* updateProviderThread(state, { contextUsage: null });
           }
@@ -3106,7 +3114,10 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
             if (ownership === "owned") {
               const counted = usage.partIds.has(part.id);
               accumulateOpenCodeStepUsage(usage, part);
-              if (!counted) yield* reportRunningUsage(state, turn);
+              if (!counted) {
+                yield* reportRunningUsage(state, turn);
+                yield* emitLiveProviderTurn(state, turn);
+              }
             } else if (
               ownership === "unknown" ||
               (ownership === undefined && !state.messageRoles.has(part.messageID))

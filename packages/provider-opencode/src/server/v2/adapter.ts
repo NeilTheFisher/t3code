@@ -1890,8 +1890,8 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       });
 
     /**
-     * Publishes the turn's live context size after a step, so the composer
-     * meter moves as the turn runs instead of only when it ends (#8144).
+     * Publishes the turn's live context size after a step, so the composer meter
+     * moves as the turn runs instead of only when it ends.
      */
     const emitLiveTurnUsage = Effect.fnUntraced(function* (turn: ActiveTurn) {
       const tokens = turn.lastStep;

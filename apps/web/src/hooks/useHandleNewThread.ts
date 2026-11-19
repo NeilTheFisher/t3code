@@ -462,11 +462,21 @@ export function createNewThreadHandler(router: AnyRouter) {
       replace?: boolean;
       /** Composer text for the draft, set before it shows. A draft with user text keeps it. */
       prompt?: string;
+      /**
+       * Opens the project's draft for this thread group, which joins the group when sent. It is
+       * never the project's ordinary draft, and an ordinary call never opens or changes it.
+       */
+      group?: ThreadGroup;
     },
   ) => {
     const created = await startNewThread(projectRef, options);
     if (created !== null) {
-      const project = readProject(projectRef);
+      const project =
+        readProjects().find(
+          (candidate) =>
+            candidate.environmentId === projectRef.environmentId &&
+            candidate.id === projectRef.projectId,
+        ) ?? null;
       const environmentSettings =
         appAtomRegistry.get(environmentServerConfigsAtom).get(projectRef.environmentId)?.settings ??
         DEFAULT_SERVER_SETTINGS;

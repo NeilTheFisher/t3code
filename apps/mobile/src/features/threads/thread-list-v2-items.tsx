@@ -33,12 +33,10 @@ import {
   workingDurationShownMs,
 } from "@t3tools/client-runtime/state/models";
 import {
-  type EnvironmentId,
-  type EnvironmentMachineKind,
-  type ThreadGroup,
   AuthOrchestrationOperateScope,
   type EnvironmentId,
   type EnvironmentMachineKind,
+  type ThreadGroup,
 } from "@t3tools/contracts";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
@@ -138,6 +136,7 @@ import {
   resolveThreadListV2Status,
   resolveThreadListV2ProviderStack,
   layoutThreadListV2RowMenuActions,
+  threadListV2RowAccessibilityLabel,
   type ThreadListV2Status,
 } from "./threadListV2";
 import { QueuedMessageIcon } from "./queued-message-icon";
@@ -258,6 +257,7 @@ const TABULAR_DURATION_STYLE = {
 } as const;
 
 function ThreadListV2Duration(props: {
+  readonly environmentId: EnvironmentId;
   readonly startedAt: string | null;
   readonly leadingSpace: boolean;
 }) {
@@ -402,10 +402,7 @@ function buildWorkspaceMenuActions(menu: ThreadWorkspaceMenu | null): MenuAction
         ...menu.workspaces.map((workspace) => ({
           id: `move-to-workspace:${workspace.id}`,
           title: workspace.name,
-          state:
-            menu.assignedWorkspaceId === workspace.id
-              ? ("on" as const)
-              : ("off" as const),
+          state: menu.assignedWorkspaceId === workspace.id ? ("on" as const) : ("off" as const),
         })),
       ],
     },
