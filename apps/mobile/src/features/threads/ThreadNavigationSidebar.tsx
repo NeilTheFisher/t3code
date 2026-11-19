@@ -46,7 +46,7 @@ import { AppText as Text } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import { useBarInset } from "../../components/ui/useBarInset";
 import { scopedProjectKey, scopedThreadKey } from "../../lib/scopedEntities";
-import { useProjects, useNavigationThreadShells } from "../../state/entities";
+import { useProjects } from "../../state/entities";
 import {
   searchThreadShellsAtom,
   steadyNavigationThreadShellsAtom,
@@ -80,7 +80,6 @@ import { useHomeListOptions } from "../home/home-list-options";
 import { useAtomValueWhileVisible } from "../home/home-route-visibility";
 import {
   buildHomeListFilterMenuItems,
-  homeListFilterEnvironments,
   UNSORTED_WORKSPACE_FILTER,
 } from "../home/home-list-filter-menu";
 import {
@@ -88,7 +87,6 @@ import {
   homeProjectDisplayNamesByKey,
   homeProjectIconFallbacksByKey,
   resolveHomeProjectFilterScope,
-  sortHomeProjectScopes,
 } from "../home/homeThreadList";
 import { useHomeWorkspaces } from "../home/useHomeWorkspaces";
 import { HomeWorkspaceRoot } from "../home/HomeWorkspaceContext";
@@ -252,8 +250,7 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     if (selectedWorkspaceId === null) return launchingThreads;
     return launchingThreads.filter((thread) => {
       const settings = workspaceSettingsByEnvironment.get(thread.environmentId);
-      const assigned =
-        settings === undefined ? null : threadWorkspaceIdForThread(thread, settings);
+      const assigned = settings === undefined ? null : threadWorkspaceIdForThread(thread, settings);
       return selectedWorkspaceId === UNSORTED_WORKSPACE_FILTER
         ? assigned === null
         : assigned === selectedWorkspaceId;
@@ -1041,14 +1038,6 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
         )}
         {recentSearchesOverlay}
       </View>
-      {header}
-      <ThreadUndoNotice
-        visible={props.visible}
-        onOpenThread={props.onOpenThread}
-        onClearanceChange={setNoticeClearance}
-        selectionBar={selectionBar}
-      />
-    </View>
     </HomeWorkspaceRoot>
   );
 }

@@ -262,7 +262,6 @@ import {
   copyableAttachmentContextRecord,
   commitContextRecord,
   commitContextReference,
-  uploadedAttachmentContextRecord,
   previewAnnotationContextId,
   previewAnnotationContextRecord,
   reviewCommentContextId,
@@ -5445,17 +5444,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                         removeComposerDraftReviewComment(composerDraftTarget, commentId)
                       }
                       className="mb-3"
-                    />
-                  )}
-
-                {!isComposerCollapsedMobile &&
-                  !isComposerApprovalState &&
-                  pendingUserInputs.length === 0 &&
-                  editingQueuedAttachments !== null &&
-                  editingQueuedAttachments.length > 0 && (
-                    <ComposerQueuedAttachmentRow
-                      attachments={activeEditingQueuedAttachments}
-                      onRemove={onRemoveEditingQueuedAttachment}
                     />
                   )}
 

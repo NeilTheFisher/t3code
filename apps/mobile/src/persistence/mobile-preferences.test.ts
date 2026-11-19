@@ -1,3 +1,4 @@
+// oxlint-disable t3code/no-mock-soup-in-tests -- the persistence tests substitute the native secure-store and SQLite modules.
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -80,7 +81,7 @@ describe("mobile narration voice", () => {
     Effect.gen(function* () {
       yield* Effect.promise(sqliteDatabase);
 
-      expect(yield* load()).toEqual({ speakVoice: "Delia" });
+      expect(yield* load()).toEqual({});
     }),
   );
 
@@ -89,7 +90,7 @@ describe("mobile narration voice", () => {
       yield* Effect.promise(sqliteDatabase);
       values.set(LEGACY_KEY, JSON.stringify({ speakAutoplay: false }));
 
-      expect(yield* load()).toEqual({ speakAutoplay: false, speakVoice: "Delia" });
+      expect(yield* load()).toEqual({ speakAutoplay: false });
       expect(values.has(LEGACY_KEY)).toBe(false);
     }),
   );

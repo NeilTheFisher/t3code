@@ -25,8 +25,9 @@ for (const source of settingsSources) {
     }
   }
   // The panels spread the fork's `setting(id)`/`useTranslatedSearchableSetting()` rows,
-  // which forward to `searchableSetting`; a spread of one is a real row too.
-  for (const match of source.matchAll(/\.\.\.setting\(\s*"([^"]+)"\)/g)) {
+  // which forward to `searchableSetting`; a spread of one is a real row too. The same
+  // call also anchors a row by its `id`/`title` (`id={setting("app-version").id}`).
+  for (const match of source.matchAll(/\bsetting\(\s*"([^"]+)"/g)) {
     if (match[1]) {
       renderedSettingIds.add(match[1]);
     }
@@ -68,6 +69,12 @@ const NON_CONTROL_SEARCH_IDS = new Set<string>([
   "telemetry-export",
   // Upstream-only project/settings panels the fork has not ported yet.
   "project-defaults",
+  // Anchored by `<SettingsSection id="project-repositories">` in that panel.
+  "project-repositories",
+  // Rendered as `<SettingsSearchTarget id="read-aloud">` inside the voice panel.
+  "read-aloud",
+  // Rendered as `<SettingsSection id="mcp-servers">` inside the tools panel.
+  "mcp-servers",
   "project-overview",
   "default-model",
   "default-diff-file-state",

@@ -2976,7 +2976,6 @@ export default function ChatView(props: ChatViewProps) {
     keepFileSurfaceStable,
     moveRightPanelSurfacesStable,
     onOpenToolDiffStable,
-    onOpenTurnDiffStable,
     onOpenCommitRangeDiffStable,
     onOpenWorkingTreeDiffStable,
     onOpenCheckoutUncommittedStable,
@@ -3007,6 +3006,7 @@ export default function ChatView(props: ChatViewProps) {
     pullRequestsSurfaceAvailable: linkedItemsSurfaceAvailable,
     subagentsSurfaceAvailable,
     gitCwd,
+    isGitRepo,
     activeProjectCwd,
     onDiffPanelOpen,
   });
@@ -4186,7 +4186,6 @@ export default function ChatView(props: ChatViewProps) {
       workspace={threadWorkspace}
       filesHead={filesHead}
       onCloseSurface={closeRightPanelSurface}
-      sideChatParentPanel={sideChatParentPanel}
       onBackToSubagents={subagentsSurfaceAvailable ? addSubagentsSurfaceStable : undefined}
       onOpenInMainView={openSurfaceInMainView}
       onOpenCommitRangeDiff={onOpenCommitRangeDiffStable}
@@ -4196,6 +4195,7 @@ export default function ChatView(props: ChatViewProps) {
       onStartThreadInWorktree={startThreadInWorktreeStable}
       getShortcutContext={getShortcutContextStable}
       onSendAnnotation={sendPreviewAnnotationStable}
+      sideChatParentPanel={sideChatParentPanel}
       terminal={{
         launchContext: activeTerminalLaunchContext ?? null,
         keybindings,
@@ -4496,6 +4496,7 @@ export default function ChatView(props: ChatViewProps) {
                     displayedThreadRef?.environmentId ?? activeThread.environmentId
                   }
                   routeThreadKey={displayedTimelineKey}
+                  threadTitle={activeThread.title}
                   displayThreadKey={displayedTimelineKey}
                   announceTurnStatus={!isProviderSubagent}
                   onOpenToolDiff={parentPanel?.openToolDiff ?? onOpenToolDiffStable}
@@ -4517,6 +4518,7 @@ export default function ChatView(props: ChatViewProps) {
                   markdownCwd={gitCwd ?? undefined}
                   resolvedTheme={resolvedTheme}
                   timestampFormat={timestampFormat}
+                  ttsEnabled={settings.tts.enabled}
                   workspaceRoot={activeWorkspaceRoot}
                   skills={timelineSkills}
                   anchorMessageId={timelineAnchorMessageId}

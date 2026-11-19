@@ -836,26 +836,6 @@ function parseUpstreamRefByFirstSeparator(
   };
 }
 
-function parseTrackingBranchByUpstreamRef(stdout: string, upstreamRef: string): string | null {
-  for (const line of stdout.split("\n")) {
-    const trimmedLine = trimAsciiWhitespace(line);
-    if (trimmedLine.length === 0) {
-      continue;
-    }
-    const [branchNameRaw, upstreamBranchRaw = ""] = trimmedLine.split("\t");
-    const branchName = branchNameRaw ?? "";
-    const candidateUpstreamRef = upstreamBranchRaw;
-    if (branchName.length === 0 || candidateUpstreamRef.length === 0) {
-      continue;
-    }
-    if (candidateUpstreamRef === upstreamRef) {
-      return branchName;
-    }
-  }
-
-  return null;
-}
-
 function deriveLocalBranchNameFromRemoteRef(branchName: string): string | null {
   const separatorIndex = branchName.indexOf("/");
   if (separatorIndex <= 0 || separatorIndex === branchName.length - 1) {
@@ -9399,7 +9379,6 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
 
     const diffArgs = [
       ...REVIEW_DIFF_ARGS,
-      "--minimal",
       ...(input.ignoreWhitespace ? ["--ignore-all-space"] : []),
     ];
 
@@ -9445,7 +9424,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           exitCode: stat.exitCode,
         });
       }
-      const submoduleFiles = parseReviewNumstat(stat.stdout);
+      const submoduleFiles = parseReviewNumstatWithMeta(stat.stdout).files;
       const patch =
         submoduleFiles.length === 0
           ? { stdout: "", stdoutTruncated: false }
@@ -9503,7 +9482,7 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
           exitCode: stat.exitCode,
         });
       }
-      const files = parseReviewNumstat(stat.stdout);
+      const files = parseReviewNumstatWithMeta(stat.stdout).files;
       const patch =
         files.length === 0 ? { stdout: "", stdoutTruncated: false } : yield* readRange(["--patch"]);
       return {
@@ -9524,12 +9503,6 @@ export const makeGitVcsDriverCore = Effect.fn("makeGitVcsDriverCore")(function* 
         ],
       };
     }
-
-    const dirtyRef = sourceKind === "branch-range" ? null : "HEAD";
-    const review =
-      sourceKind === "working-tree"
-        ? { baseRef: input.baseRef ?? null, mergeBase: null }
-        : yield* resolveReviewMergeBase(cwd, repository.currentBranch, input.baseRef);
 
     const readStats = Effect.fn("GitVcsDriver.getReviewDiffPreview.stat")(function* (
       ref: string,

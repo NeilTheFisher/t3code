@@ -1,7 +1,7 @@
 import { EnvironmentId, RunId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import * as DateTime from "effect/DateTime";
-import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
@@ -12,6 +12,11 @@ import {
   useDiffPanelSessionStore,
   useDiffPanelStore,
 } from "./diffPanelStore";
+
+const THREAD_REF = {
+  environmentId: EnvironmentId.make("environment-1"),
+  threadId: ThreadId.make("thread-1"),
+} as unknown as ScopedThreadRef;
 
 const REF = {
   environmentId: "env-1",
@@ -171,7 +176,7 @@ describe("diffPanelStore", () => {
     const ref = { environmentId: EnvironmentId.make("env"), threadId: ThreadId.make("thread") };
     const other = { environmentId: EnvironmentId.make("env"), threadId: ThreadId.make("other") };
     const repository = (threadRef: typeof ref) =>
-      selectThreadGitRepositoryPath(useDiffPanelStore.getState(), threadRef);
+      useDiffPanelStore.getState().gitRepositoryPathByThreadKey[scopedThreadKey(threadRef)] ?? null;
     const store = useDiffPanelStore.getState();
     store.selectGitRepository(ref, "/work/api");
     expect(repository(ref)).toBe("/work/api");
