@@ -75,6 +75,7 @@ function makeFakeBrowserWindow() {
   const webContents = {
     id: 1,
     session: {
+      setPermissionCheckHandler,
       setPermissionRequestHandler: vi.fn(),
       availableSpellCheckerLanguages: ["en-GB", "en-US"],
       getSpellCheckerLanguages: vi.fn(() => ["en-US"]),
@@ -109,10 +110,6 @@ function makeFakeBrowserWindow() {
     replaceMisspelling: vi.fn(),
     send: vi.fn(),
     setBackgroundThrottling: vi.fn(),
-    session: {
-      setPermissionCheckHandler,
-      setPermissionRequestHandler,
-    },
     setIgnoreMenuShortcuts: vi.fn(),
     setWindowOpenHandler: vi.fn(),
     toggleDevTools: vi.fn(),

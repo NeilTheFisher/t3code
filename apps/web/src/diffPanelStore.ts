@@ -28,7 +28,6 @@ export type DiffPanelSelection =
   | { kind: "commit-range"; from: string; to: string; label: string }
   | { kind: "submodule"; path: string; from: string; to: string | null; label: string }
   | { kind: "checkout-uncommitted"; cwd: string; label: string }
-
   | {
       kind: "turn";
       turnId: RunId;
@@ -360,7 +359,12 @@ export const useDiffPanelStore = create<DiffPanelStoreState>()(
             state.branchBaseRefByThreadKey;
           const { [threadKey]: _removedRepository, ...gitRepositoryPathByThreadKey } =
             state.gitRepositoryPathByThreadKey;
-          return { byThreadKey, branchBaseRefByThreadKey, gitRepositoryPathByThreadKey, historyByThreadKey };
+          return {
+            byThreadKey,
+            branchBaseRefByThreadKey,
+            gitRepositoryPathByThreadKey,
+            historyByThreadKey,
+          };
         }),
     }),
     {
@@ -437,13 +441,6 @@ export function selectThreadBranchBaseRef(
   ref: ScopedThreadRef | null | undefined,
 ): string | null {
   return ref ? branchBaseRef(state, scopedThreadKey(ref)) : null;
-}
-
-export function selectThreadGitRepositoryPath(
-  state: Pick<DiffPanelStoreState, "gitRepositoryPathByThreadKey">,
-  ref: ScopedThreadRef | null | undefined,
-): string | null {
-  return ref ? (state.gitRepositoryPathByThreadKey[scopedThreadKey(ref)] ?? null) : null;
 }
 
 export function resolveToolCallDiffTarget(

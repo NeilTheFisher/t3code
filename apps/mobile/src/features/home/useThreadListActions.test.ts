@@ -81,6 +81,10 @@ vi.mock("../../state/presentation", () => ({
 }));
 vi.mock("../../state/server", () => ({
   environmentServerConfigsAtom: "server-configs",
+  serverEnvironment: {
+    updateSettings: "update-server-settings",
+    settingsValueAtom: () => "server-settings-value",
+  },
 }));
 vi.mock("../../state/atom-registry", async () => {
   const registry = (await import("effect/reactivity")).AtomRegistry.make();
@@ -151,12 +155,15 @@ vi.mock("../../state/thread-order", () => ({
   },
 }));
 vi.mock("../../state/threads", () => ({
-  environmentThreadShells: { threadShellsAtom: "thread-shells" },
-  showLatestThreadRows: () => {
-    state.holdingRows = state.heldReplay;
+  environmentThreadShells: {
+    navigationThreadShellsAtom: "thread-shells",
+    threadShellsAtom: "thread-shells",
   },
   steadyNavigationThreadShellsAtom: "thread-shells",
   steadyShellsHoldingAtom: "steady-shells-holding",
+  showLatestThreadRows: () => {
+    state.holdingRows = false;
+  },
   threadEnvironment: {
     pendingSyncAtom: () => "pending-sync",
     ...Object.fromEntries(
@@ -236,8 +243,6 @@ const mutationCases = [
 beforeEach(() => {
   state.connectedEnvironmentIds = [primaryEnvironmentId, otherEnvironmentId];
   state.failedAction = null;
-  state.failedMessage = "Server rejected action";
-  state.titleOutcome = null;
   state.archivedRefreshes = [];
   state.onArchivedRefresh = undefined;
   state.pendingOrder = null;
@@ -261,6 +266,16 @@ afterEach(() => {
   dismissThreadUndoNotice();
   vi.useRealTimers();
   vi.unstubAllEnvs();
+});
+
+it("reports a failed title command as unsuccessful and allows another request", async () => {
+  const actions = useThreadListActions();
+  const thread = makeThread();
+  state.failedAction = "regenerateTitle";
+  expect(await actions.regenerateThreadTitle(thread)).toBe(false);
+
+  state.failedAction = null;
+  expect(await actions.regenerateThreadTitle(thread)).toBe(true);
 });
 
 describe("thread list operation permissions", () => {
