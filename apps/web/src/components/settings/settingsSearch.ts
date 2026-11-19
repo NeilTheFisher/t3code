@@ -275,7 +275,7 @@ const SOURCE_CONTROL_HOST_TERMS = sourceControlClients.definitions
   .flatMap((definition) => [definition.label, ...(definition.searchKeywords ?? [])])
   .join(" ");
 
-const SETTINGS_SEARCH_ITEMS = [
+export const SETTINGS_SEARCH_ITEMS = [
   {
     id: "storage-worktree-keep-when",
     targetId: "storage-worktrees",
@@ -642,14 +642,6 @@ const SETTINGS_SEARCH_ITEMS = [
       msg(
         "accessibility a11y screen reader nvda jaws voiceover orca narrator window title tab title alt tab taskbar thread status order working approval",
       ),
-    ],
-  },
-  {
-    id: "screen-reader-window-title",
-    title: "Screen reader window title",
-    to: "/settings/chat",
-    searchTerms: [
-      "accessibility a11y screen reader nvda jaws voiceover orca narrator window title tab title alt tab taskbar thread status order working approval",
     ],
   },
   {
@@ -1747,28 +1739,6 @@ const SETTINGS_SEARCH_ITEMS = [
     title: msg("Archived threads"),
     to: "/settings/archived",
     searchTerms: [msg("restore reopen deleted history projects")],
-  },
-  {
-    id: "composer-collapse",
-    title: msg("Collapse composer on scroll"),
-    to: "/settings/chat",
-    searchTerms: ["composer rest resting scroll wheel conversation timeline shrink minimize"],
-  },
-  {
-    id: "gerrit-credentials",
-    title: msg("Gerrit HTTP credentials"),
-    to: "/settings/source-control",
-    searchTerms: ["gerrit http base url username password credentials replies reviewers"],
-    environmentOnly: true,
-    scope: "environment-defaults",
-  },
-  {
-    id: "thread-workspaces",
-    title: msg("Thread workspaces (beta)"),
-    to: "/settings/general",
-    searchTerms: [
-      "workspace group threads personal work office sidebar footer strip drag organize context",
-    ],
   },
   {
     id: "composer-collapse",

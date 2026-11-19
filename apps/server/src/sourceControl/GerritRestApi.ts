@@ -3,6 +3,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
@@ -20,7 +21,7 @@ const MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
  */
 const GerritRestEnvConfig = Config.all({
   baseUrl: Config.String("T3CODE_GERRIT_BASE_URL").pipe(Config.option),
-  token: Config.String("T3CODE_GERRIT_HTTP_TOKEN").pipe(Config.option),
+  token: Config.Redacted("T3CODE_GERRIT_HTTP_TOKEN").pipe(Config.option),
 });
 
 export class GerritRestApiError extends Schema.TaggedError<GerritRestApiError>()(
@@ -95,7 +96,7 @@ export interface GerritRestFile {
 
 /** The account shapes `searchAccounts` and `listReviewers` both answer with. */
 function toAccounts(
-  decoded: ReadonlyArray<Schema.Schema.Type<typeof RawAccountSchema>>,
+  decoded: ReadonlyArray<typeof RawAccountSchema.Type>,
 ): ReadonlyArray<GerritRestAccount> {
   const accounts: Array<GerritRestAccount> = [];
   for (const account of decoded) {
@@ -120,7 +121,11 @@ function resolveToken(
   settings: GerritSettings,
   env: Config.Success<typeof GerritRestEnvConfig>,
 ): string | null {
-  const token = settings.token.trim() || Option.getOrElse(env.token, () => "").trim();
+  const envToken = Option.match(env.token, {
+    onNone: () => "",
+    onSome: (token) => Redacted.value(token),
+  });
+  const token = settings.token.trim() || envToken.trim();
   return token.length === 0 ? null : token;
 }
 
@@ -202,62 +207,62 @@ export const make = Effect.gen(function* () {
       readonly body?: unknown;
     },
   ): Effect.fn.Return<string, GerritRestApiError> {
-      const token = yield* currentToken;
-      if (token === null) {
-        return yield* new GerritRestApiError({
-          operation: input.operation,
-          detail:
-            "No Gerrit HTTP token is set. Add one in Settings → Source Control to reply, resolve, pick reviewers or mark a change ready.",
-        });
-      }
-      const baseUrl = Option.getOrElse(config.baseUrl, () => `https://${target.host}`).replace(
-        /\/+$/u,
-        "",
-      );
-      const url = `${baseUrl}${input.path}`;
-      const base =
-        input.method === "GET"
-          ? HttpClientRequest.get(url)
-          : input.method === "POST"
-            ? HttpClientRequest.post(url)
-            : input.method === "DELETE"
-              ? HttpClientRequest.make("DELETE")(url)
-              : HttpClientRequest.put(url);
-      const withBody =
-        input.body === undefined ? base : base.pipe(HttpClientRequest.bodyJsonUnsafe(input.body));
-      const response = yield* httpClient
-        .execute(withBody.pipe(HttpClientRequest.basicAuth(target.username, token)))
-        .pipe(
-          Effect.mapError(
-            (cause) =>
-              new GerritRestApiError({
-                operation: input.operation,
-                detail: "Could not reach Gerrit.",
-                cause,
-              }),
-          ),
-        );
-      if (response.status < 200 || response.status >= 300) {
-        return yield* new GerritRestApiError({
-          operation: input.operation,
-          detail: `Gerrit returned HTTP ${response.status}.`,
-        });
-      }
-      const collected = yield* collectUint8StreamText({
-        stream: response.stream,
-        maxBytes: MAX_RESPONSE_BYTES,
-      }).pipe(
+    const token = yield* currentToken;
+    if (token === null) {
+      return yield* new GerritRestApiError({
+        operation: input.operation,
+        detail:
+          "No Gerrit HTTP token is set. Add one in Settings → Source Control to reply, resolve, pick reviewers or mark a change ready.",
+      });
+    }
+    const baseUrl = Option.getOrElse(config.baseUrl, () => `https://${target.host}`).replace(
+      /\/+$/u,
+      "",
+    );
+    const url = `${baseUrl}${input.path}`;
+    const base =
+      input.method === "GET"
+        ? HttpClientRequest.get(url)
+        : input.method === "POST"
+          ? HttpClientRequest.post(url)
+          : input.method === "DELETE"
+            ? HttpClientRequest.make("DELETE")(url)
+            : HttpClientRequest.put(url);
+    const withBody =
+      input.body === undefined ? base : base.pipe(HttpClientRequest.bodyJsonUnsafe(input.body));
+    const response = yield* httpClient
+      .execute(withBody.pipe(HttpClientRequest.basicAuth(target.username, token)))
+      .pipe(
         Effect.mapError(
           (cause) =>
             new GerritRestApiError({
               operation: input.operation,
-              detail: "Could not read Gerrit's response.",
+              detail: "Could not reach Gerrit.",
               cause,
             }),
         ),
       );
-      return stripGerritJsonPrefix(collected.text);
-    });
+    if (response.status < 200 || response.status >= 300) {
+      return yield* new GerritRestApiError({
+        operation: input.operation,
+        detail: `Gerrit returned HTTP ${response.status}.`,
+      });
+    }
+    const collected = yield* collectUint8StreamText({
+      stream: response.stream,
+      maxBytes: MAX_RESPONSE_BYTES,
+    }).pipe(
+      Effect.mapError(
+        (cause) =>
+          new GerritRestApiError({
+            operation: input.operation,
+            detail: "Could not read Gerrit's response.",
+            cause,
+          }),
+      ),
+    );
+    return stripGerritJsonPrefix(collected.text);
+  });
 
   const listComments: GerritRestApi["Service"]["listComments"] = (input) =>
     requestText(input, {
@@ -403,24 +408,24 @@ export const make = Effect.gen(function* () {
   const updateMessage: GerritRestApi["Service"]["updateMessage"] = Effect.fn(
     "GerritRestApi.updateMessage",
   )(function* (input) {
-      const change = `/a/changes/${input.change}`;
-      yield* requestText(input, {
-        operation: "updateMessage",
-        method: "PUT",
-        path: `${change}/edit`,
-      });
-      yield* requestText(input, {
-        operation: "updateMessage",
-        method: "PUT",
-        path: `${change}/edit:message`,
-        body: { message: input.message },
-      });
-      yield* requestText(input, {
-        operation: "updateMessage",
-        method: "POST",
-        path: `${change}/edit:publish`,
-      });
+    const change = `/a/changes/${input.change}`;
+    yield* requestText(input, {
+      operation: "updateMessage",
+      method: "PUT",
+      path: `${change}/edit`,
     });
+    yield* requestText(input, {
+      operation: "updateMessage",
+      method: "PUT",
+      path: `${change}/edit:message`,
+      body: { message: input.message },
+    });
+    yield* requestText(input, {
+      operation: "updateMessage",
+      method: "POST",
+      path: `${change}/edit:publish`,
+    });
+  });
 
   return GerritRestApi.of({
     listComments,

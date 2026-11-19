@@ -33,12 +33,10 @@ import {
   workingDurationShownMs,
 } from "@t3tools/client-runtime/state/models";
 import {
-  type EnvironmentId,
-  type EnvironmentMachineKind,
-  type ThreadGroup,
   AuthOrchestrationOperateScope,
   type EnvironmentId,
   type EnvironmentMachineKind,
+  type ThreadGroup,
 } from "@t3tools/contracts";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import type { SnoozePresetSetting } from "@t3tools/contracts/settings";
@@ -423,10 +421,7 @@ function buildWorkspaceMenuActions(menu: ThreadWorkspaceMenu | null): MenuAction
         ...menu.workspaces.map((workspace) => ({
           id: `move-to-workspace:${workspace.id}`,
           title: workspace.name,
-          state:
-            menu.assignedWorkspaceId === workspace.id
-              ? ("on" as const)
-              : ("off" as const),
+          state: menu.assignedWorkspaceId === workspace.id ? ("on" as const) : ("off" as const),
         })),
       ],
     },

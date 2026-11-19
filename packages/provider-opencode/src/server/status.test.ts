@@ -6,7 +6,6 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Context from "effect/Context";
-import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -896,7 +895,10 @@ it.layer(layerTest)("checkOpenCodeProviderStatus", (it) => {
 
       NodeAssert.equal(snapshot.status, "error");
       NodeAssert.equal(snapshot.installed, false);
-      NodeAssert.equal(snapshot.message, "OpenCode CLI (`opencode`) is not installed or not on PATH.");
+      NodeAssert.equal(
+        snapshot.message,
+        "OpenCode CLI (`opencode`) is not installed or not on PATH.",
+      );
     }),
   );
 
@@ -1142,7 +1144,7 @@ it.layer(layerTest)("checkOpenCodeProviderStatus", (it) => {
               { id: "low", label: "Low" },
               { id: "medium", label: "Medium", isDefault: true },
               { id: "high", label: "High" },
-              { id: "xhigh", label: "Xhigh" },
+              { id: "xhigh", label: "Extra High" },
             ],
             currentValue: "medium",
           },

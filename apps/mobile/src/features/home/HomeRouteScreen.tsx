@@ -10,10 +10,7 @@ import { Platform } from "react-native";
 import { useGT, useMessages } from "gt-react-native";
 
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import {
-  pickableProjectGroups,
-  resolveScratchProjectScopeKey,
-} from "@t3tools/client-runtime/state/project-grouping";
+import { pickableProjectGroups } from "@t3tools/client-runtime/state/project-grouping";
 import {
   enterThreadSelection,
   exitThreadSelection,
@@ -25,7 +22,6 @@ import { useRememberThreadSearch } from "./useThreadSearchHistory";
 import { useProjects } from "../../state/entities";
 import { threadListEnvironmentsAtom } from "../../state/presentation";
 import {
-  environmentThreadShells,
   searchThreadShellsAtom,
   steadyNavigationThreadShellsAtom,
   useThreadListOnScreen,
@@ -112,8 +108,6 @@ export function HomeRouteScreen() {
       name: "Thread",
       params: { environmentId: String(thread.environmentId), threadId: String(thread.id) },
     });
-  const selectThreadRoute = (params: ReactNavigation.RootParamList["Thread"]) =>
-    selectDetail({ name: "Thread", params });
   const handleNewThreadOnBranch = (thread: EnvironmentThreadShell) => {
     selectThreadRoute({
       draft: {
@@ -177,8 +171,7 @@ export function HomeRouteScreen() {
     if (selectedWorkspaceId === null) return null;
     return (thread: EnvironmentThreadShell) => {
       const settings = workspaceSettingsByEnvironment.get(thread.environmentId);
-      const assigned =
-        settings === undefined ? null : threadWorkspaceIdForThread(thread, settings);
+      const assigned = settings === undefined ? null : threadWorkspaceIdForThread(thread, settings);
       return selectedWorkspaceId === UNSORTED_WORKSPACE_FILTER
         ? assigned === null
         : assigned === selectedWorkspaceId;
@@ -187,14 +180,6 @@ export function HomeRouteScreen() {
   const selectedEnvironmentId = listOptions.selectedEnvironmentId;
   // A legacy per-environment scratch key resolves here on every render; the stored
   // value is only rewritten when the user picks a filter.
-  const resolvedProjectKey = resolveScratchProjectScopeKey(
-    listOptions.selectedProjectKey,
-    projects,
-    {
-      sidebarProjectGroupingMode: listOptions.projectGroupingMode,
-      sidebarProjectGroupingOverrides: {},
-    },
-  );
   const projectFilterOptions = useMemo(
     () =>
       pickableProjectGroups(

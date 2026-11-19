@@ -370,7 +370,12 @@ it.live("discovers models through a home-relative OpenCode wrapper", () =>
         OpenCodeRuntime.layer.pipe(Layer.provide(OpenCodeServerLedger.layerTest)),
       ).pipe(
         Layer.provideMerge(
-          Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NodeCrypto.layerDigest, FetchHttpClient.layer),
+          Layer.mergeAll(
+            NodeServices.layer,
+            NodeCrypto.layer,
+            NodeCrypto.layerDigest,
+            FetchHttpClient.layer,
+          ),
         ),
       ),
     ),
@@ -1697,7 +1702,9 @@ const layerUpdate = Layer.mergeAll(
     ProviderEventLoggers.NoOpProviderEventLoggers,
   ),
   Layer.succeed(OpenCodeRuntime.OpenCodeRuntime, changingRuntime),
-).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NodeCrypto.layerDigest)));
+).pipe(
+  Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NodeCrypto.layerDigest)),
+);
 
 const openCode1Provider = (id: string, models: ReadonlyArray<string>) => ({
   id,

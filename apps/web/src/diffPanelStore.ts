@@ -30,7 +30,6 @@ export type DiffPanelSelection =
   | { kind: "commit-range"; from: string; to: string; label: string }
   | { kind: "submodule"; path: string; from: string; to: string | null; label: string }
   | { kind: "checkout-uncommitted"; cwd: string; label: string }
-
   | {
       kind: "turn";
       turnId: RunId;
@@ -65,7 +64,6 @@ const GIT_DIFF_SELECTION_KINDS: ReadonlySet<DiffPanelSelection["kind"]> = new Se
 export function isGitDiffSelection(selection: DiffPanelSelection): boolean {
   return GIT_DIFF_SELECTION_KINDS.has(selection.kind);
 }
-
 
 /**
  * The scopes visited for a thread, so the panel can step back and forth. Held in
@@ -389,7 +387,12 @@ export const useDiffPanelStore = create<DiffPanelStoreState>()(
             state.branchBaseRefByThreadKey;
           const { [threadKey]: _removedRepository, ...gitRepositoryPathByThreadKey } =
             state.gitRepositoryPathByThreadKey;
-          return { byThreadKey, branchBaseRefByThreadKey, gitRepositoryPathByThreadKey, historyByThreadKey };
+          return {
+            byThreadKey,
+            branchBaseRefByThreadKey,
+            gitRepositoryPathByThreadKey,
+            historyByThreadKey,
+          };
         }),
     }),
     {
