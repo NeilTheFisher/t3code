@@ -10,17 +10,16 @@ import * as Order from "effect/Order";
 import { msg, plural, part } from "gt-react-native";
 
 import { m, type MessageResolver } from "../../i18n/messages";
+import type { ReviewPreviewSource } from "./commitReview";
 
 export type ReviewSectionKind =
   | "turn"
   | "working-tree"
   | "branch-range"
+  | "commit"
   | "commit-range"
   | "submodule-range";
-export type ReviewGitSectionKind = Exclude<
-  ReviewSectionKind,
-  "turn" | "commit-range" | "submodule-range"
->;
+export type ReviewGitSectionKind = "working-tree" | "branch-range";
 type ReviewGitSource = ReviewDiffPreviewSource & { readonly kind: ReviewGitSectionKind };
 
 const CHANGES_SECTION_ID = "git:branch-range";
@@ -47,7 +46,7 @@ export interface ReviewSectionItem {
   readonly isLoading: boolean;
   readonly files?: ReviewDiffPreviewSource["files"];
   readonly truncated?: boolean;
-  readonly source?: ReviewGitSource;
+  readonly source?: ReviewPreviewSource;
   /** Set when a turn's patch spans more than one folder. */
   readonly repositoryGroups?: ReadonlyArray<ReviewRepositoryGroup>;
   /** Repositories the turn changed that have nothing recorded before it to compare with. */
