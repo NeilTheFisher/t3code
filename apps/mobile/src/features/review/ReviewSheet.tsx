@@ -487,6 +487,10 @@ type ReviewSheetProps = StaticScreenProps<{
   /** A turn's changed file to open at, from a chat file link's Open diff. */
   readonly turnCount?: number;
   readonly path?: string;
+  /** Reviews one commit's diff instead of the thread's review sections. */
+  readonly commitSha?: string;
+  /** The repository to read the commit from; defaults to the thread's worktree. */
+  readonly cwd?: string;
 }>;
 
 export function ReviewSheet(props: ReviewSheetProps) {
@@ -503,6 +507,8 @@ export function ReviewSheet(props: ReviewSheetProps) {
     threadId,
     turnCount: initialTurnCount,
     path: initialPath,
+    commitSha,
+    cwd,
   } = props.route.params;
   const environment = useEnvironmentPresentation(environmentId);
   const retryEnvironment = useRetryEnvironment();
@@ -525,6 +531,8 @@ export function ReviewSheet(props: ReviewSheetProps) {
     environmentId,
     threadId,
     reviewCache,
+    ...(commitSha === undefined ? {} : { commitSha }),
+    ...(cwd === undefined ? {} : { cwd }),
   });
   useReviewDiffPrewarming({
     threadKey: reviewCache.threadKey,
@@ -560,11 +568,12 @@ export function ReviewSheet(props: ReviewSheetProps) {
   } = useReviewDiffData({
     threadKey: reviewCache.threadKey,
     environmentId,
-    cwd: selectedThreadCwd,
+    cwd: cwd ?? selectedThreadCwd,
     selectedSection,
     draftMessage,
     draftContext,
     includePath: initialFilePath,
+    ...(commitSha === undefined ? {} : { commitSha }),
     repositoryFilter:
       selectedRepository === null || repositoryGroups === undefined
         ? null
@@ -848,7 +857,7 @@ export function ReviewSheet(props: ReviewSheetProps) {
         selectedThreadCwd={selectedThreadCwd}
         sectionMenu={sectionMenu}
         selectedSection={selectedSection}
-        showSectionToolbar={showSectionToolbar}
+        showSectionToolbar={commitSha === undefined && showSectionToolbar}
         showChangedFilesToggle={showChangedFilesToggle}
         selectedRepositoryKey={selectedRepository?.key ?? null}
         onSelectRepository={handleSelectRepository}

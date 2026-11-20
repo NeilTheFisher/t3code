@@ -161,8 +161,10 @@ export function useReviewDiffData(input: {
   readonly repositoryFilter: { readonly folder: string; readonly folders: string } | null;
   /** A file kept even when test files are hidden, as the one a file link opened. */
   readonly includePath?: string | undefined;
+  /** Set with a `commit` section so its file reads stay inside that commit. */
+  readonly commitSha?: string;
 }) {
-  const { draftMessage, draftContext, selectedSection, threadKey } = input;
+  const { commitSha, draftMessage, draftContext, selectedSection, threadKey } = input;
   const messages = useMessages();
   const locale = useLocale();
   const selectedSectionId = selectedSection?.id ?? null;
@@ -192,7 +194,13 @@ export function useReviewDiffData(input: {
   );
   const registry = useContext(RegistryContext);
   const { environmentId, cwd } = input;
-  const scope = JSON.stringify([environmentId, cwd, lazySource?.kind, source?.baseRef]);
+  const scope = JSON.stringify([
+    environmentId,
+    cwd,
+    lazySource?.kind,
+    source?.baseRef,
+    commitSha,
+  ]);
   const readsGroups =
     useEnvironmentServerConfig(environmentId ?? null)?.environment.capabilities.reviewFileGroups ===
     true;
@@ -222,15 +230,20 @@ export function useReviewDiffData(input: {
             input: {
               cacheKey: scope,
               // Newer preview revisions refresh patches read under an older one.
-              preview: { cwd, sourceKind: lazySource.kind },
+              preview: {
+                cwd,
+                sourceKind: lazySource.kind,
+                ...(commitSha === undefined ? {} : { commitSha }),
+              },
               request: {
                 cwd,
+                ...(commitSha === undefined ? {} : { commitSha }),
                 ...(lazySource.baseRef ? { baseRef: lazySource.baseRef } : {}),
                 ...(lazySource.mergeBase ? { mergeBase: lazySource.mergeBase } : {}),
               },
             },
           }),
-    [environmentId, cwd, lazySource, scope],
+    [environmentId, cwd, lazySource, scope, commitSha],
   );
   const queries = useMemo(
     () =>
