@@ -31,6 +31,7 @@ import {
   type ReviewGitSectionKind,
   type ReviewSectionItem,
 } from "./reviewModel";
+import { commitReviewPreviewInput, commitReviewSectionId } from "./commitReview";
 import { setReviewSelectedSectionId, type ReviewCacheForThread } from "./reviewState";
 
 const NO_GIT_SECTIONS_ATOM = Atom.make<ReadonlyArray<ReviewDiffPreviewSource>>([]).pipe(
@@ -47,10 +48,15 @@ export function useReviewSections(input: {
   readonly environmentId?: EnvironmentId;
   readonly threadId?: ThreadId;
   readonly reviewCache: ReviewCacheForThread;
+  /** Reviews one commit instead of the thread's review sections. */
+  readonly commitSha?: string;
+  /** The repository to read the commit from; defaults to the thread's worktree. */
+  readonly cwd?: string;
 }) {
   const { environmentId, reviewCache, threadId } = input;
   const messages = useMessages();
   const enabled = input.enabled ?? true;
+  const isCommitReview = input.commitSha !== undefined;
   const fileAccessSession = useEnvironmentQuery(
     environmentId === undefined ? null : environmentSession.sessionStateAtom(environmentId),
   );
@@ -69,8 +75,22 @@ export function useReviewSections(input: {
   const { selectedThreadCwd } = useSelectedThreadWorktree();
   const { selectedThreadProject } = useThreadSelection();
   const atomRegistry = useContext(RegistryContext);
+  const commitCwd = input.cwd ?? selectedThreadCwd;
+  const commitPreviewInput =
+    input.commitSha !== undefined && commitCwd !== null
+      ? commitReviewPreviewInput(commitCwd, input.commitSha)
+      : null;
+  const commitPreview = useEnvironmentQuery(
+    commitPreviewInput !== null && canReadFiles && enabled && environmentId !== undefined
+      ? reviewEnvironment.diffPreview({ environmentId, input: commitPreviewInput })
+      : null,
+  );
   const diffPreviewQuery = (sourceKind: ReviewGitSectionKind) =>
-    canReadFiles && enabled && environmentId !== undefined && selectedThreadCwd !== null
+    !isCommitReview &&
+    canReadFiles &&
+    enabled &&
+    environmentId !== undefined &&
+    selectedThreadCwd !== null
       ? reviewEnvironment.diffPreview({
           environmentId,
           input: { cwd: selectedThreadCwd, sourceKind },
@@ -135,8 +155,32 @@ export function useReviewSections(input: {
     ...(selectedThreadProject ? { rootName: selectedThreadProject.title } : {}),
     resolve: messages,
   });
+  const commitSource =
+    commitPreview.data?.sources.find(
+      (source): source is ReviewDiffPreviewSource & { kind: "commit" } => source.kind === "commit",
+    ) ?? null;
+  const commitSections: ReadonlyArray<ReviewSectionItem> =
+    input.commitSha === undefined
+      ? []
+      : [
+          {
+            id: commitReviewSectionId(input.commitSha),
+            kind: "commit",
+            title: commitSource?.title ?? input.commitSha.slice(0, 7),
+            subtitle: commitSource?.commitSubject ?? null,
+            diff: commitSource?.diff ?? null,
+            ...(commitSource ? { source: commitSource } : {}),
+            ...(commitSource?.files ? { files: commitSource.files } : {}),
+            truncated: commitSource?.truncated ?? false,
+            isLoading:
+              commitSource === null &&
+              commitPreview.error === null &&
+              (commitPreview.isPending || fileAccess.isPending),
+          },
+        ];
+  const sectionItems = isCommitReview ? commitSections : cachedSections;
   const selectedSectionId = resolveReviewSelectedSectionId(
-    cachedSections,
+    sectionItems,
     reviewCache.selectedSectionId,
   );
 
@@ -147,11 +191,14 @@ export function useReviewSections(input: {
     ? getReviewSectionIdForCheckpoint(activeCheckpoint)
     : null;
   const activeTurnDiff = useCheckpointDiff({
-    environmentId: enabled ? (environmentId ?? null) : null,
-    threadId: enabled ? (threadId ?? null) : null,
+    environmentId: enabled && !isCommitReview ? (environmentId ?? null) : null,
+    threadId: enabled && !isCommitReview ? (threadId ?? null) : null,
     fromTurnCount:
-      enabled && activeCheckpoint ? Math.max(0, activeCheckpoint.checkpointTurnCount - 1) : null,
-    toTurnCount: enabled ? (activeCheckpoint?.checkpointTurnCount ?? null) : null,
+      enabled && !isCommitReview && activeCheckpoint
+        ? Math.max(0, activeCheckpoint.checkpointTurnCount - 1)
+        : null,
+    toTurnCount:
+      enabled && !isCommitReview ? (activeCheckpoint?.checkpointTurnCount ?? null) : null,
     ignoreWhitespace: false,
   });
   const activeTurnDiffData = activeTurnDiff.data;
@@ -160,19 +207,21 @@ export function useReviewSections(input: {
     [activeTurnDiffData],
   );
 
-  const reviewSections = cachedSections.map((section): ReviewSectionItem => {
-    if (section.kind === "turn") {
-      return section.id === activeSectionId
-        ? {
-            ...section,
-            diff: activeTurnDiffText ?? section.diff,
-            isLoading: activeTurnDiff.isPending,
-          }
-        : section;
-    }
-    // Keep the selected section while its grant loads, without displaying cached host files.
-    return fileAccess.isPending ? { ...section, diff: null, isLoading: true } : section;
-  });
+  const reviewSections = isCommitReview
+    ? commitSections
+    : cachedSections.map((section): ReviewSectionItem => {
+        if (section.kind === "turn") {
+          return section.id === activeSectionId
+            ? {
+                ...section,
+                diff: activeTurnDiffText ?? section.diff,
+                isLoading: activeTurnDiff.isPending,
+              }
+            : section;
+        }
+        // Keep the selected section while its grant loads, without displaying cached host files.
+        return fileAccess.isPending ? { ...section, diff: null, isLoading: true } : section;
+      });
   const selectedSection =
     reviewSections.find((section) => section.id === selectedSectionId) ?? null;
 
@@ -185,6 +234,10 @@ export function useReviewSections(input: {
 
   const refreshSelectedSection = async () => {
     if (!enabled) {
+      return;
+    }
+    if (isCommitReview) {
+      commitPreview.refresh();
       return;
     }
     if (selectedSection?.kind === "turn") {
@@ -217,16 +270,21 @@ export function useReviewSections(input: {
     }
   };
 
+  const fileAccessError =
+    !fileAccess.isPending && !canReadFiles
+      ? (fileAccess.error ?? messages(msg("This connection cannot read local diffs.")))
+      : null;
+
   return {
-    error:
-      (selectedSection?.kind === "turn"
-        ? activeTurnDiff.error
-        : (selectedGitPreview?.error ?? null)) ??
-      (selectedSection === null && !fileAccess.isPending && !canReadFiles
-        ? (fileAccess.error ?? messages(msg("This connection cannot read local diffs.")))
-        : null),
-    isSelectedSectionPending:
-      selectedSection?.kind === "turn"
+    error: isCommitReview
+      ? (commitPreview.error ?? fileAccessError)
+      : ((selectedSection?.kind === "turn"
+          ? activeTurnDiff.error
+          : (selectedGitPreview?.error ?? null)) ??
+        (selectedSection === null ? fileAccessError : null)),
+    isSelectedSectionPending: isCommitReview
+      ? commitPreview.isPending
+      : selectedSection?.kind === "turn"
         ? activeTurnDiff.isPending
         : (selectedGitPreview?.isPending ?? false),
     reviewSections,
