@@ -473,8 +473,8 @@ function GitOverviewSheetContent(props: GitOverviewSheetProps) {
         <ListSection>
           <ListRow
             icon="clock"
-            label={gt("History", { $context: "screen title, a repository's commit history" })}
-            description={gt("Browse this repository's commits")}
+            label={gt({ context: "screen title, a repository's commit history" })`History`}
+            description={gt`Browse this repository's commits`}
             disabled={!isRepo}
             onPress={() => {
               const params = {

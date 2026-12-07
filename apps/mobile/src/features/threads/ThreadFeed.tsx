@@ -1701,6 +1701,10 @@ const NarratedAssistantBody = memo(function NarratedAssistantBody(props: {
   readonly onUseArtifactTemplate?: ((template: CodexArtifactTemplate) => void) | undefined;
   readonly renderImage: MarkdownImageRenderer;
   readonly skills?: ReadonlyArray<SelectableMarkdownSkill> | undefined;
+  /** The read-aloud button's id for this reply; its text is `markdown`. */
+  readonly readAloudId?: string | undefined;
+  /** The reply is finished, so a selection in it can be read from. */
+  readonly readAloudReadable?: boolean;
 }) {
   if (!props.isNarrating) {
     return (
@@ -1714,6 +1718,8 @@ const NarratedAssistantBody = memo(function NarratedAssistantBody(props: {
         onUseArtifactTemplate={props.onUseArtifactTemplate}
         renderImage={props.renderImage}
         skills={props.skills}
+        readAloudId={props.readAloudId}
+        readAloudReadable={props.readAloudReadable}
       />
     );
   }

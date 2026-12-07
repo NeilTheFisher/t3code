@@ -3,7 +3,7 @@ import { layoutGraph } from "@t3tools/client-runtime/gitGraph/graphLayout";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ThreadId, type VcsGraphCommit } from "@t3tools/contracts";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { useGT } from "gt-react-native";
+import { part, plural, useGT } from "gt-react-native";
 import { useMemo, useState } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -137,18 +137,26 @@ export function CommitGraphScreen({ route }: StaticScreenProps<CommitGraphParams
   const currentBranch = graph === null ? branch : graph.currentBranch;
   const commitCountLabel =
     graph?.truncated === true
-      ? gt("{count, plural, one {at least {count} commit} other {at least {count} commits}}", {
-          count: commits.length,
-        })
-      : gt("{count, plural, one {{count} commit} other {{count} commits}}", {
-          count: commits.length,
-        });
+      ? gt`${plural(
+          { count: commits.length },
+          {
+            one: part`at least ${{ count: commits.length }} commit`,
+            other: part`at least ${{ count: commits.length }} commits`,
+          },
+        )}`
+      : gt`${plural(
+          { count: commits.length },
+          {
+            one: part`${{ count: commits.length }} commit`,
+            other: part`${{ count: commits.length }} commits`,
+          },
+        )}`;
   const scopeOptions = [
-    { value: "local" as const, label: gt("Local"), accessibilityLabel: gt("Local branches only") },
+    { value: "local" as const, label: gt`Local`, accessibilityLabel: gt`Local branches only` },
     {
       value: "remotes" as const,
-      label: gt("Remotes"),
-      accessibilityLabel: gt("Include remote branches"),
+      label: gt`Remotes`,
+      accessibilityLabel: gt`Include remote branches`,
     },
   ];
 
@@ -161,7 +169,7 @@ export function CommitGraphScreen({ route }: StaticScreenProps<CommitGraphParams
               {graphRead.error}
             </Text>
             <Button
-              label={gt("Try again")}
+              label={gt`Try again`}
               size="compact"
               tone="secondary"
               onPress={graphRead.refresh}
@@ -171,14 +179,14 @@ export function CommitGraphScreen({ route }: StaticScreenProps<CommitGraphParams
         {graph?.truncated === true ? (
           <RowPressable
             accessibilityRole="button"
-            accessibilityLabel={gt("Load more commits")}
+            accessibilityLabel={gt`Load more commits`}
             disabled={graphRead.loadingMore}
             onPress={() => setLimit((current) => nextCommitGraphLimit(current))}
             className="flex-row items-center justify-center gap-2 bg-screen px-4 py-4"
           >
             {graphRead.loadingMore ? <AppActivityIndicator /> : null}
             <Text textRole="body" className="text-primary-text">
-              {gt("Load more")}
+              {gt`Load more`}
             </Text>
           </RowPressable>
         ) : null}
@@ -188,13 +196,13 @@ export function CommitGraphScreen({ route }: StaticScreenProps<CommitGraphParams
   return (
     <View className="flex-1 bg-screen">
       <AppBar
-        title={currentBranch ?? gt("Detached HEAD")}
+        title={currentBranch ?? gt`Detached HEAD`}
         subtitle={graph === null ? repository : `${repository} · ${commitCountLabel}`}
         onBack={() => navigation.goBack()}
         hideBottomBorder
         actions={[
           {
-            accessibilityLabel: gt("Refresh history"),
+            accessibilityLabel: gt`Refresh history`,
             icon: "arrow.clockwise",
             disabled: graphRead.loading || graphRead.loadingMore,
             onPress: graphRead.refresh,
@@ -208,9 +216,9 @@ export function CommitGraphScreen({ route }: StaticScreenProps<CommitGraphParams
           <View className="flex-1 items-center justify-center px-4">
             <EmptyState
               variant="plain"
-              title={gt("Couldn't load history")}
+              title={gt`Couldn't load history`}
               detail={graphRead.error}
-              actionLabel={gt("Try again")}
+              actionLabel={gt`Try again`}
               onAction={graphRead.refresh}
             />
           </View>
@@ -263,11 +271,11 @@ export function CommitGraphScreen({ route }: StaticScreenProps<CommitGraphParams
               <View className="px-4 py-8">
                 <EmptyState
                   variant="plain"
-                  title={graph.isRepo ? gt("No commits yet") : gt("Not a git repository")}
+                  title={graph.isRepo ? gt`No commits yet` : gt`Not a git repository`}
                   detail={
                     graph.isRepo
-                      ? gt("This repository has no commits on the loaded branches.")
-                      : gt("This checkout is no longer a git repository.")
+                      ? gt`This repository has no commits on the loaded branches.`
+                      : gt`This checkout is no longer a git repository.`
                   }
                 />
               </View>
