@@ -563,20 +563,23 @@ export const OpenCodeDriver: ProviderDriver<
       ),
     );
 
-    // Reads OpenCode's auth.json and credential table for the Go key.
-    const legacyUsageLimits = withUsageAccess(
-      usageAccess,
-      readOpenCodeGoUsageLimits({
-        enabled: effectiveConfig.enabled,
-        serverUrl: effectiveConfig.serverUrl,
-        environment: processEnv,
-      }),
-    ).pipe(
+    // Reads OpenCode's auth.json and credential table for the Go key, so it needs usage
+    // access. A disabled instance or a configured server URL makes that read report
+    // unsupported without touching host files, so gating it would only hide that answer.
+    const readsHostCredentials = effectiveConfig.enabled && effectiveConfig.serverUrl.trim() === "";
+    const readLegacyUsageLimits = readOpenCodeGoUsageLimits({
+      enabled: effectiveConfig.enabled,
+      serverUrl: effectiveConfig.serverUrl,
+      environment: processEnv,
+    }).pipe(
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(Path.Path, pathService),
       Effect.provideService(HttpClient.HttpClient, httpClient),
       Effect.provideService(Digest.Digest, digest),
     );
+    const legacyUsageLimits = readsHostCredentials
+      ? withUsageAccess(usageAccess, readLegacyUsageLimits)
+      : readLegacyUsageLimits;
     let unsupportedUsageVersion: string | undefined;
     const checkUsageLimits = Effect.gen(function* () {
       if (!effectiveConfig.enabled) return yield* legacyUsageLimits;
