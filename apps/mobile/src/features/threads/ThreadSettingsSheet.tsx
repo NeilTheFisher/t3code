@@ -586,30 +586,6 @@ function ThreadSettingsSessionProvider(
     });
   };
 
-  const pressModel = (option: ModelOption) => {
-    const selection = pendingModelAfterPress({
-      pressed: option,
-      pressedIsApplied: isApplied(option),
-      restoreSelection: props.restoreSelection,
-    });
-    if (selection && !canCommitPendingModel(selection, props.providerGroups)) {
-      Dialog.alert(
-        gt`Model unavailable`,
-        gt`Set up this provider on web or desktop, or select another model.`,
-      );
-      return;
-    }
-    void Haptics.selectionAsync();
-    if (selection) {
-      props.onSelectModel(selection);
-      const mode = compatibleRuntimeModeForChoices(
-        props.runtimeMode,
-        runtimeModeChoicesForSupportedModes(selection.supportedRuntimeModes),
-      );
-      if (mode !== props.runtimeMode) props.onUpdateRuntimeMode(mode);
-    }
-    props.onClose();
-  };
   const pressModel = useCallback(
     (option: ModelOption) => {
       if (props.serverConfig && props.hasStartedSession && props.selectedModel) {
@@ -645,6 +621,7 @@ function ThreadSettingsSessionProvider(
       props.selectedModel,
       props.serverConfig,
       setPendingModel,
+      setStagedPrompt,
     ],
   );
 
