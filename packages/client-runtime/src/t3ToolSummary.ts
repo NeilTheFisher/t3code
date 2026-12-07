@@ -2604,16 +2604,22 @@ export function summarizeT3ToolCalls(
       const count = selected.length;
       label = done
         ? resolve(
-            msg(
-              "{count, plural, one {Listed thread workspaces {count} time} other {Listed thread workspaces {count} times}}",
+            msg`${plural(
               { count },
-            ),
+              {
+                one: part`Listed thread workspaces ${{ count }} time`,
+                other: part`Listed thread workspaces ${{ count }} times`,
+              },
+            )}`,
           )
         : resolve(
-            msg(
-              "{count, plural, one {Tried to list thread workspaces {count} time} other {Tried to list thread workspaces {count} times}}",
+            msg`${plural(
               { count },
-            ),
+              {
+                one: part`Tried to list thread workspaces ${{ count }} time`,
+                other: part`Tried to list thread workspaces ${{ count }} times`,
+              },
+            )}`,
           );
       break;
     }
@@ -2621,15 +2627,22 @@ export function summarizeT3ToolCalls(
       const count = selected.length;
       label = done
         ? resolve(
-            msg("{count, plural, one {Spoke {count} utterance} other {Spoke {count} utterances}}", {
-              count,
-            }),
+            msg`${plural(
+              { count },
+              {
+                one: part`Spoke ${{ count }} utterance`,
+                other: part`Spoke ${{ count }} utterances`,
+              },
+            )}`,
           )
         : resolve(
-            msg(
-              "{count, plural, one {Tried to speak {count} utterance} other {Tried to speak {count} utterances}}",
+            msg`${plural(
               { count },
-            ),
+              {
+                one: part`Tried to speak ${{ count }} utterance`,
+                other: part`Tried to speak ${{ count }} utterances`,
+              },
+            )}`,
           );
       break;
     }
