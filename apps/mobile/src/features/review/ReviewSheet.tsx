@@ -393,6 +393,10 @@ function ReviewFileNavigator({ files, sectionId, onSelectFile, ref }: ReviewFile
 type ReviewSheetProps = StaticScreenProps<{
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
+  /** Reviews one commit's diff instead of the thread's review sections. */
+  readonly commitSha?: string;
+  /** The repository to read the commit from; defaults to the thread's worktree. */
+  readonly cwd?: string;
 }>;
 
 export function ReviewSheet(props: ReviewSheetProps) {
@@ -404,7 +408,7 @@ export function ReviewSheet(props: ReviewSheetProps) {
   const selectDetail = useSelectWorkspaceDetail();
   const insets = useSafeAreaInsets();
   const { themeAppearance: selectedTheme } = useAppearancePreferences();
-  const { environmentId, threadId } = props.route.params;
+  const { environmentId, threadId, commitSha, cwd } = props.route.params;
   const environment = useEnvironmentPresentation(environmentId);
   const retryEnvironment = useRetryEnvironment();
   const isEnvironmentReady = environment.presentation?.connection.phase === "connected";
@@ -426,6 +430,8 @@ export function ReviewSheet(props: ReviewSheetProps) {
     environmentId,
     threadId,
     reviewCache,
+    ...(commitSha === undefined ? {} : { commitSha }),
+    ...(cwd === undefined ? {} : { cwd }),
   });
   useReviewDiffPrewarming({
     threadKey: reviewCache.threadKey,
@@ -454,10 +460,11 @@ export function ReviewSheet(props: ReviewSheetProps) {
   } = useReviewDiffData({
     threadKey: reviewCache.threadKey,
     environmentId,
-    cwd: selectedThreadCwd,
+    cwd: cwd ?? selectedThreadCwd,
     selectedSection,
     draftMessage,
     draftContext,
+    ...(commitSha === undefined ? {} : { commitSha }),
     repositoryFilter:
       selectedRepository === null || repositoryGroups === undefined
         ? null
@@ -716,7 +723,7 @@ export function ReviewSheet(props: ReviewSheetProps) {
         selectedThreadCwd={selectedThreadCwd}
         sectionMenu={sectionMenu}
         selectedSection={selectedSection}
-        showSectionToolbar={showSectionToolbar}
+        showSectionToolbar={commitSha === undefined && showSectionToolbar}
         showChangedFilesToggle={showChangedFilesToggle}
         selectedRepositoryKey={selectedRepository?.key ?? null}
         onSelectRepository={handleSelectRepository}

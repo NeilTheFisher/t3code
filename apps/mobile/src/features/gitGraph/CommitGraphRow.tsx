@@ -3,17 +3,20 @@ import type { VcsGraphCommit } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
-import { Platform, View, type ColorValue, type LayoutChangeEvent } from "react-native";
+import { Platform, Pressable, View, type ColorValue, type LayoutChangeEvent } from "react-native";
 import { Circle, Line, Path, Svg } from "react-native-svg";
 import { useResolveClassNames } from "uniwind";
 
 import { AppText as Text } from "../../components/ui/AppText";
+import { SymbolView } from "../../components/ui/AppSymbol";
 import { RowPressable } from "../../components/ui/RowPressable";
 import { relativeTime } from "../../lib/time";
 import { formatMessageTimestamp } from "../threads/messageTimestamp";
+import type { CommitThreadLink } from "./commitThreadLinks";
 import { commitRefBadges, shortCommitSha, type CommitRefBadge } from "./commitGraphPresentation";
 
 export const COMMIT_ROW_HEIGHT = 76;
+const MAX_THREAD_CHIPS = 2;
 
 const LANE_WIDTH = 14;
 const LANE_INSET = 9;
@@ -122,6 +125,37 @@ function RefBadge(props: { readonly badge: CommitRefBadge }) {
   );
 }
 
+function ThreadChip(props: { readonly link: CommitThreadLink; readonly onPress: () => void }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={props.link.title}
+      onPress={props.onPress}
+      hitSlop={6}
+      className="max-w-40 shrink flex-row items-center gap-1 rounded border border-primary/40 bg-primary/10 px-1.5 py-0.5 active:opacity-70"
+    >
+      <SymbolView name="text.bubble" size={10} tintColorClassName="accent-primary-text" />
+      <Text
+        textRole="footnote"
+        className="shrink text-primary-text"
+        numberOfLines={1}
+        ellipsizeMode="middle"
+      >
+        {props.link.title}
+      </Text>
+    </Pressable>
+  );
+}
+
+type RowHeightClass = "plain" | "badges" | "threads" | "badgesAndThreads";
+
+const INITIAL_ROW_HEIGHTS: Record<RowHeightClass, number> = {
+  plain: COMMIT_ROW_HEIGHT,
+  badges: COMMIT_ROW_HEIGHT,
+  threads: COMMIT_ROW_HEIGHT,
+  badgesAndThreads: COMMIT_ROW_HEIGHT,
+};
+
 export function CommitGraphRow(props: {
   readonly commit: VcsGraphCommit;
   readonly row: GraphRow;
@@ -129,16 +163,17 @@ export function CommitGraphRow(props: {
   readonly currentBranch: string | null;
   readonly nowMs: number;
   readonly selected: boolean;
+  readonly threadLinks: ReadonlyArray<CommitThreadLink>;
   readonly onPress: () => void;
+  readonly onLongPress: () => void;
+  readonly onPressThread: (threadId: string) => void;
 }) {
   const gt = useGT();
   const m = useMessages();
-  const { commit, row, selected } = props;
-  const [graphHeight, setGraphHeight] = useState(COMMIT_ROW_HEIGHT);
+  const { commit, row, selected, threadLinks } = props;
+  const [rowHeights, setRowHeights] = useState<Record<RowHeightClass, number>>(INITIAL_ROW_HEIGHTS);
   const screen = useResolveClassNames("bg-screen");
   const ripple = useResolveClassNames("bg-subtle-strong");
-  const onContentLayout = (event: LayoutChangeEvent) =>
-    setGraphHeight(event.nativeEvent.layout.height);
   const authoredAt = DateTime.toDateUtc(commit.authoredAt).toISOString();
   const age = relativeTime(authoredAt, props.nowMs, m);
   const { badges, hidden } = commitRefBadges(commit.refs, props.currentBranch);
@@ -147,6 +182,25 @@ export function CommitGraphRow(props: {
     props.currentBranch,
     commit.refs.length,
   ).badges;
+  // A recycled row keeps its last layout; seed each shape from its own height so a row
+  // whose badges or chips change does not draw its lanes at the old height for a frame.
+  const heightClass: RowHeightClass =
+    badges.length === 0
+      ? threadLinks.length === 0
+        ? "plain"
+        : "threads"
+      : threadLinks.length === 0
+        ? "badges"
+        : "badgesAndThreads";
+  const graphHeight = rowHeights[heightClass];
+  const onContentLayout = (event: LayoutChangeEvent) => {
+    const height = event.nativeEvent.layout.height;
+    setRowHeights((current) =>
+      current[heightClass] === height ? current : { ...current, [heightClass]: height },
+    );
+  };
+  const visibleThreadLinks = threadLinks.slice(0, MAX_THREAD_CHIPS);
+  const hiddenThreads = threadLinks.length - visibleThreadLinks.length;
 
   return (
     <>
@@ -157,6 +211,7 @@ export function CommitGraphRow(props: {
         })}, ${gt("Author: {author}", { author: commit.authorName })}, ${age}`}
         accessibilityState={{ selected }}
         onPress={props.onPress}
+        onLongPress={props.onLongPress}
         android_ripple={{ color: ripple.backgroundColor }}
         unstable_pressDelay={Platform.OS === "android" ? 50 : undefined}
         className={selected ? "flex-row bg-primary/10" : "flex-row bg-screen"}
@@ -183,6 +238,22 @@ export function CommitGraphRow(props: {
               {hidden > 0 ? (
                 <Text textRole="footnote" className="shrink-0 text-foreground-muted">
                   {gt("+{count}", { count: hidden })}
+                </Text>
+              ) : null}
+            </View>
+          ) : null}
+          {threadLinks.length > 0 ? (
+            <View className="flex-row items-center gap-1 overflow-hidden">
+              {visibleThreadLinks.map((link) => (
+                <ThreadChip
+                  key={link.threadId}
+                  link={link}
+                  onPress={() => props.onPressThread(link.threadId)}
+                />
+              ))}
+              {hiddenThreads > 0 ? (
+                <Text textRole="footnote" className="shrink-0 text-foreground-muted">
+                  {gt("+{count}", { count: hiddenThreads })}
                 </Text>
               ) : null}
             </View>

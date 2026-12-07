@@ -24,6 +24,7 @@ import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { reviewEnvironment } from "../../state/review";
+import { buildReviewFilePatchInput } from "./commitReview";
 import type { MessageResolver } from "../../i18n/messages";
 import {
   filterPullRequestTestFiles,
@@ -153,8 +154,10 @@ export function useReviewDiffData(input: {
   readonly draftContext: OrchestrationMessageContext | undefined;
   /** Shows one folder of a turn's patch; `folders` lists every folder, NUL-separated. */
   readonly repositoryFilter: { readonly folder: string; readonly folders: string } | null;
+  /** Set with a `commit` section so its file reads stay inside that commit. */
+  readonly commitSha?: string;
 }) {
-  const { draftMessage, draftContext, selectedSection, threadKey } = input;
+  const { commitSha, draftMessage, draftContext, selectedSection, threadKey } = input;
   const messages = useMessages();
   const locale = useLocale();
   const selectedSectionId = selectedSection?.id ?? null;
@@ -184,7 +187,7 @@ export function useReviewDiffData(input: {
   );
   const registry = useContext(RegistryContext);
   const { environmentId, cwd } = input;
-  const scope = JSON.stringify([environmentId, cwd, lazySource?.kind, source?.baseRef]);
+  const scope = JSON.stringify([environmentId, cwd, lazySource?.kind, source?.baseRef, commitSha]);
   const hideTestFilesPreference = useHideTestFilesPreference();
   const { hideTestFiles } = hideTestFilesPreference;
   const lazyFiles = lazySource?.files;
@@ -204,30 +207,31 @@ export function useReviewDiffData(input: {
     () =>
       !environmentId || !cwd || !lazySource
         ? []
-        : (lazySource.files ?? []).map((file, index) =>
-            indices.has(index)
-              ? reviewEnvironment.diffFilePatch({
-                  environmentId,
-                  input: {
-                    cacheKey: scope,
-                    // Newer preview revisions refresh patches read under an older one.
-                    preview: { cwd, sourceKind: lazySource.kind },
-                    request: {
-                      cwd,
-                      ...(lazySource.baseRef ? { baseRef: lazySource.baseRef } : {}),
-                      ...(lazySource.mergeBase ? { mergeBase: lazySource.mergeBase } : {}),
-                      file: {
-                        path: file.path,
-                        previousPath: file.previousPath,
-                        ...(file.changeType ? { changeType: file.changeType } : {}),
-                        sourceKind: lazySource.kind,
-                      },
-                    },
-                  },
-                })
-              : null,
-          ),
-    [environmentId, cwd, lazySource, indices, scope],
+        : (lazySource.files ?? []).map((file, index) => {
+            if (!indices.has(index)) {
+              return null;
+            }
+            const read = buildReviewFilePatchInput({
+              cwd,
+              source: lazySource,
+              ...(commitSha === undefined ? {} : { commitSha }),
+              file: {
+                path: file.path,
+                previousPath: file.previousPath,
+                ...(file.changeType ? { changeType: file.changeType } : {}),
+                sourceKind: lazySource.kind,
+              },
+            });
+            return reviewEnvironment.diffFilePatch({
+              environmentId,
+              input: {
+                cacheKey: scope,
+                preview: read.preview,
+                request: read.request,
+              },
+            });
+          }),
+    [environmentId, cwd, lazySource, indices, scope, commitSha],
   );
   const parsedQuery = useMemo(
     () =>

@@ -1,7 +1,8 @@
 import { LegendList } from "@legendapp/list/react-native";
 import { layoutGraph } from "@t3tools/client-runtime/gitGraph/graphLayout";
-import { EnvironmentId, type VcsGraphCommit } from "@t3tools/contracts";
-import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { EnvironmentId, ThreadId, type VcsGraphCommit } from "@t3tools/contracts";
+import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { useGT } from "gt-react-native";
 import { useMemo, useState } from "react";
 import { View } from "react-native";
@@ -16,12 +17,16 @@ import { RowPressable } from "../../components/ui/RowPressable";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { useNowMinuteMs } from "../../lib/clock";
 import { NativeScrollView } from "../../native/NativeScrollViewMarker";
+import { useQuietThreadShells } from "../../state/entities";
+import { useOpenThreadLink } from "../threads/useOpenThreadLink";
 import { COMMIT_ROW_HEIGHT, CommitGraphRow } from "./CommitGraphRow";
+import { buildCommitThreadLinks, type CommitThreadLink } from "./commitThreadLinks";
 import { COMMIT_GRAPH_INITIAL_LIMIT, nextCommitGraphLimit } from "./commitGraphPresentation";
 import { useCommitGraph } from "./useCommitGraph";
 
 export type CommitGraphParams = {
   readonly environmentId: string;
+  readonly threadId: string;
   readonly cwd: string;
   readonly repository: string;
   /** The checked-out branch the caller already knows, until the graph answers. */
@@ -31,6 +36,7 @@ export type CommitGraphParams = {
 type CommitGraphScope = "local" | "remotes";
 
 const NO_COMMITS: ReadonlyArray<VcsGraphCommit> = [];
+const NO_THREAD_LINKS: ReadonlyArray<CommitThreadLink> = [];
 
 function CommitGraphSkeleton() {
   return (
@@ -66,13 +72,15 @@ export function CommitGraphScreen({ route }: StaticScreenProps<CommitGraphParams
   const gt = useGT();
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
-  const { environmentId, cwd, repository, branch } = route.params;
+  const { environmentId, threadId, cwd, repository, branch } = route.params;
+  const environmentIdValue = EnvironmentId.make(environmentId);
+  const openThreadLink = useOpenThreadLink(environmentIdValue);
   const [includeRemotes, setIncludeRemotes] = useState(true);
   const [limit, setLimit] = useState(COMMIT_GRAPH_INITIAL_LIMIT);
   const [selectedSha, setSelectedSha] = useState<string | null>(null);
   const nowMs = useNowMinuteMs();
   const graphRead = useCommitGraph({
-    environmentId: EnvironmentId.make(environmentId),
+    environmentId: environmentIdValue,
     cwd,
     includeRemotes,
     limit,
@@ -84,6 +92,46 @@ export function CommitGraphScreen({ route }: StaticScreenProps<CommitGraphParams
     () => commits.map((commit, index) => ({ commit, row: layout.rows[index]! })),
     [commits, layout],
   );
+  const threadShells = useQuietThreadShells();
+  const graphThreads = useMemo(
+    () =>
+      threadShells.filter(
+        (thread) => thread.environmentId === environmentIdValue && thread.deletedAt === null,
+      ),
+    [threadShells, environmentIdValue],
+  );
+  const threadLinkThreads = useMemo(
+    () =>
+      graphThreads.map((thread) => ({
+        threadId: String(thread.id),
+        title: thread.title,
+        branch: thread.branch,
+        worktreePath: thread.worktreePath,
+      })),
+    [graphThreads],
+  );
+  const commitThreadLinks = useMemo(
+    () =>
+      buildCommitThreadLinks({
+        commits,
+        worktrees: graph?.worktrees,
+        threads: threadLinkThreads,
+      }),
+    [commits, graph?.worktrees, threadLinkThreads],
+  );
+  const openCommit = (sha: string) => {
+    navigation.dispatch(
+      StackActions.push("ThreadReview", {
+        environmentId: environmentIdValue,
+        threadId: ThreadId.make(threadId),
+        commitSha: sha,
+        cwd,
+      }),
+    );
+  };
+  const openThread = (targetThreadId: string) => {
+    openThreadLink(scopeThreadRef(environmentIdValue, ThreadId.make(targetThreadId)));
+  };
   // The caller's branch only stands in until the graph answers; a detached head must not
   // keep showing it.
   const currentBranch = graph === null ? branch : graph.currentBranch;
@@ -179,7 +227,13 @@ export function CommitGraphScreen({ route }: StaticScreenProps<CommitGraphParams
           </View>
           <LegendList
             data={rows}
-            extraData={{ selectedSha, currentBranch, laneCount: layout.laneCount, nowMs }}
+            extraData={{
+              selectedSha,
+              currentBranch,
+              laneCount: layout.laneCount,
+              nowMs,
+              commitThreadLinks,
+            }}
             keyExtractor={(entry) => entry.commit.sha}
             estimatedItemSize={COMMIT_ROW_HEIGHT}
             recycleItems
@@ -194,11 +248,15 @@ export function CommitGraphScreen({ route }: StaticScreenProps<CommitGraphParams
                 currentBranch={currentBranch}
                 nowMs={nowMs}
                 selected={selectedSha === item.commit.sha}
-                onPress={() =>
+                threadLinks={commitThreadLinks.get(item.commit.sha) ?? NO_THREAD_LINKS}
+                onPress={() => openCommit(item.commit.sha)}
+                // Tapping opens the diff; the inline detail stays behind a long press.
+                onLongPress={() =>
                   setSelectedSha((current) =>
                     current === item.commit.sha ? null : item.commit.sha,
                   )
                 }
+                onPressThread={openThread}
               />
             )}
             ListEmptyComponent={

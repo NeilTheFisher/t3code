@@ -396,6 +396,7 @@ function GitOverviewSheetContent(props: GitOverviewSheetProps) {
             onPress={() => {
               const params = {
                 environmentId: String(environmentId),
+                threadId: String(threadId),
                 cwd: selectedThreadCwd,
                 repository:
                   selectedThreadProject?.title ?? repositoryLabelFromCwd(selectedThreadCwd),
