@@ -206,9 +206,7 @@ export function CommitGraphRow(props: {
     <>
       <RowPressable
         accessibilityRole="button"
-        accessibilityLabel={`${commit.subject}, ${gt("Commit {sha}", {
-          sha: shortCommitSha(commit.sha),
-        })}, ${gt("Author: {author}", { author: commit.authorName })}, ${age}`}
+        accessibilityLabel={`${commit.subject}, ${gt`Commit ${{ sha: shortCommitSha(commit.sha) }}`}, ${gt`Author: ${{ author: commit.authorName }}`}, ${age}`}
         accessibilityState={{ selected }}
         onPress={props.onPress}
         onLongPress={props.onLongPress}
@@ -237,7 +235,7 @@ export function CommitGraphRow(props: {
               ))}
               {hidden > 0 ? (
                 <Text textRole="footnote" className="shrink-0 text-foreground-muted">
-                  {gt("+{count}", { count: hidden })}
+                  {gt`+${{ count: hidden }}`}
                 </Text>
               ) : null}
             </View>
@@ -253,7 +251,7 @@ export function CommitGraphRow(props: {
               ))}
               {hiddenThreads > 0 ? (
                 <Text textRole="footnote" className="shrink-0 text-foreground-muted">
-                  {gt("+{count}", { count: hiddenThreads })}
+                  {gt`+${{ count: hiddenThreads }}`}
                 </Text>
               ) : null}
             </View>
@@ -277,10 +275,7 @@ export function CommitGraphRow(props: {
             {commit.subject}
           </Text>
           <Text textRole="footnote" className="text-foreground-muted">
-            {gt("Authored by {author} on {date}", {
-              author: commit.authorName,
-              date: formatMessageTimestamp(authoredAt),
-            })}
+            {gt`Authored by ${{ author: commit.authorName }} on ${{ date: formatMessageTimestamp(authoredAt) }}`}
           </Text>
           {detailsBadges.length > 0 ? (
             <View className="flex-row flex-wrap items-center gap-1 pt-1">

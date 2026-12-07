@@ -37,6 +37,7 @@ import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import type { MenuAction } from "@react-native-menu/menu";
 import { StackActions, useNavigation } from "@react-navigation/native";
 import { msg, T, useGT, useMessages, plural, part, type Msg } from "gt-react-native";
+import { m } from "../../i18n/messages";
 import { memo, useCallback, useMemo, useState, type ComponentProps, type ReactNode } from "react";
 import {
   Platform,
@@ -369,12 +370,12 @@ function buildWorkspaceMenuActions(menu: ThreadWorkspaceMenu | null): MenuAction
 const SLIM_MENU_ACTIONS: MenuAction[] = [
   {
     id: "unsettle",
-    title: msg({ context: "verb, thread action" })`Un-settle`,
+    title: m(msg({ context: "verb, thread action" })`Un-settle`),
     image: "arrow.uturn.backward",
   },
   {
     id: "delete",
-    title: msg({ context: "verb, thread action" })`Delete`,
+    title: m(msg({ context: "verb, thread action" })`Delete`),
     image: "trash",
     attributes: { destructive: true },
   },
@@ -1897,7 +1898,7 @@ export const ThreadListV2Row = memo(function ThreadListV2Row(props: {
     },
   };
   const showsError =
-    (rawStatus === "failed" || rawStatus === "limited") && Boolean(thread.runtime?.lastError);
+    (status === "failed" || status === "limited") && Boolean(thread.runtime?.lastError);
   const hasTopTrailing = Boolean(props.hasQueuedMessages || pinnedRow || hostPressure);
   const statusNode = pendingSync ? (
     <Text className={cn("text-xs", rowItemContent.tone.time)}>{pendingLabel}</Text>
