@@ -86,6 +86,10 @@ function toActor(actor: GerritActor | null): ProviderChangeRequest["author"] {
   return actor === null ? null : { login: actor.login, name: actor.name, avatarUrl: null };
 }
 
+function toCommitAuthor(actor: GerritActor) {
+  return { login: actor.login, name: actor.name, avatarUrl: null };
+}
+
 function toChangeRequest(change: GerritChange): ProviderChangeRequest {
   return {
     number: change.number,
@@ -699,7 +703,7 @@ export const make = Effect.gen(function* () {
           committedDate: patchSet.createdAt,
           ...(patchSet.insertions === null ? {} : { additions: patchSet.insertions }),
           ...(patchSet.deletions === null ? {} : { deletions: patchSet.deletions }),
-          ...(patchSet.author === null ? {} : { authors: [toActor(patchSet.author)] }),
+          ...(patchSet.author === null ? {} : { authors: [toCommitAuthor(patchSet.author)] }),
         }));
         return {
           comments,

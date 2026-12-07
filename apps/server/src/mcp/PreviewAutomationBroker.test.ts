@@ -6,6 +6,8 @@ import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { PreviewTabId } from "@t3tools/contracts/preview";
 import {
   PreviewAutomationClientDisconnectedError,
+  PreviewAutomationMalformedResponseError,
+  PreviewAutomationNoAvailableHostError,
   SERVER_BROWSER_AUTOMATION_CLIENT_ID,
   type PreviewAutomationHost,
   type PreviewAutomationRequest,
