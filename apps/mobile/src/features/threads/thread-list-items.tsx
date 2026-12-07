@@ -33,7 +33,6 @@ import {
   workingDurationShownMs,
 } from "@t3tools/client-runtime/state/models";
 import {
-  AuthOrchestrationOperateScope,
   type EnvironmentId,
   type EnvironmentMachineKind,
   type ThreadGroup,
@@ -148,7 +147,6 @@ import {
   resolveThreadListSnoozePresets,
   threadHasUnseenCompletion,
   resolveThreadListRowStatus,
-  resolveThreadListStatus,
   resolveThreadListProviderStack,
   layoutThreadListRowMenuActions,
   threadListRowAccessibilityLabel,
@@ -428,7 +426,7 @@ function buildWorkspaceMenuActions(menu: ThreadWorkspaceMenu | null): MenuAction
   ];
 }
 
-const SLIM_MENU_ACTIONS: MenuAction[] = [
+const SLIM_MENU_ACTIONS: UnresolvedMenuAction[] = [
   {
     id: "unsettle",
     title: msg({ context: "verb, thread action" })`Un-settle`,
@@ -1477,7 +1475,6 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       ? { ...rowAppearance.swipeContainerStyle, marginVertical: 0 }
       : rowAppearance.swipeContainerStyle;
 
-  const rawStatus = resolveThreadListStatus(thread);
   const status = resolveThreadListRowStatus(thread);
   const isUnread = status === "ready" && threadHasUnseenCompletion(thread);
   const showsWoke = status === "ready" && props.wokeAt !== null;
@@ -1815,6 +1812,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     const groupsUnderMore = Platform.OS === "ios";
     const organizeBase: MenuAction[] = [
       ...(groupsUnderMore ? [] : groupMenuItems),
+      ...buildWorkspaceMenuActions(workspaceMenu),
       ...(canMoveWorkspace
         ? [
             {
@@ -1954,6 +1952,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     snoozedRow,
     gt,
     m,
+    workspaceMenu,
     swipeActions.secondary,
     thread.branch,
   ]);
@@ -2250,7 +2249,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     },
   };
   const showsError =
-    (rawStatus === "failed" || rawStatus === "limited") && Boolean(thread.runtime?.lastError);
+    (status === "failed" || status === "limited") && Boolean(thread.runtime?.lastError);
   const hasTopTrailing = Boolean(props.hasQueuedMessages || pinnedRow || hostPressure);
   const statusNode = pendingSync ? (
     <Text className={cn("text-xs", rowItemContent.tone.time)}>{pendingLabel}</Text>

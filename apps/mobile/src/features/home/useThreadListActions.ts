@@ -311,6 +311,10 @@ export function useThreadListActions(): {
     onDeleted?: (deletedKeys: ReadonlySet<string>) => void,
     onSettled?: (deletedKeys: ReadonlySet<string>) => void,
   ) => void;
+  readonly fileThreadInWorkspace: (
+    thread: EnvironmentThreadShell,
+    workspaceId: string | null,
+  ) => Promise<boolean>;
 } {
   const m = useMessages();
   const executeAction = useThreadActionExecutor();
@@ -766,7 +770,7 @@ export function useThreadListActions(): {
     return (async () => {
       const result = await regenerateTitle({
         environmentId: thread.environmentId,
-        input: { threadId: thread.id, regenerateTitle: true },
+        input: { threadId: thread.id },
       });
       if (result._tag === "Failure") {
         const error = Cause.squash(result.cause);
@@ -1784,7 +1788,7 @@ export function useThreadListActions(): {
       }
       return true;
     },
-    [updateServerSettings],
+    [m, updateServerSettings],
   );
 
   // Stable, so a list that re-renders does not re-render every row these reach.
