@@ -1326,7 +1326,7 @@ it.layer(layerTest)("checkOpenCodeProviderStatus", (it) => {
         ?.capabilities?.optionDescriptors?.[0];
       NodeAssert.deepEqual(
         variant?.type === "select" ? variant.options.map((option) => option.id) : [],
-        [DEFAULT_VARIANT_CHOICE_ID, "low", "medium", "high", "xhigh"],
+        ["low", "medium", "high", "xhigh"],
       );
       NodeAssert.equal(
         variant?.type === "select"
@@ -1339,7 +1339,7 @@ it.layer(layerTest)("checkOpenCodeProviderStatus", (it) => {
       )?.capabilities?.optionDescriptors?.[0];
       const goVariantIds =
         goVariant?.type === "select" ? goVariant.options.map((option) => option.id) : [];
-      NodeAssert.deepEqual(goVariantIds, [DEFAULT_VARIANT_CHOICE_ID, "low", "high", "max"]);
+      NodeAssert.deepEqual(goVariantIds, ["low", "high", "max"]);
       NodeAssert.equal(
         goVariant?.type === "select"
           ? goVariant.options.find((option) => option.isDefault)?.id
