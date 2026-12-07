@@ -216,7 +216,7 @@ function inferDefaultVariant(
   return undefined;
 }
 
-/** The Default choice sends no variant, so a user who picked a level can return to OpenCode's own default. */
+/** Without an inferable default, a Default choice lets the user go back to sending no variant. */
 function openCodeVariantDescriptors(
   providerID: string,
   variants: ReadonlyArray<string>,
@@ -233,8 +233,11 @@ function openCodeVariantDescriptors(
       id: "variant",
       label: "Reasoning",
       type: "select",
-      options: [{ id: DEFAULT_VARIANT_CHOICE_ID, label: "Default" }, ...options],
-      currentValue: DEFAULT_VARIANT_CHOICE_ID,
+      options:
+        inferred === undefined
+          ? [{ id: DEFAULT_VARIANT_CHOICE_ID, label: "Default" }, ...options]
+          : options,
+      currentValue: inferred ?? DEFAULT_VARIANT_CHOICE_ID,
     },
   ];
 }
