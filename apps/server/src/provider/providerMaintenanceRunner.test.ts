@@ -326,6 +326,21 @@ function replaceServerEnv(values: Record<string, string | undefined>) {
     else process.env[key] = value;
   }
   return previous;
+function layerFailingLatestLookupAfterFirst() {
+  let lookups = 0;
+  return Layer.succeed(ProviderLatestVersions.ProviderLatestVersions, {
+    cached: (_key, lookup) =>
+      Effect.gen(function* () {
+        lookups += 1;
+        if (lookups > 1) {
+          return yield* Effect.die("latest lookup failed");
+        }
+        return yield* lookup;
+      }),
+    invalidate: () => Effect.void,
+    invalidateAll: Effect.void,
+    lastKnown: () => Effect.succeed(null),
+  });
 }
 
 describe("providerMaintenanceRunner", () => {
@@ -791,7 +806,7 @@ describe("providerMaintenanceRunner", () => {
       });
 
       yield* updater.updateProvider(CODEX_DRIVER);
-      assert.deepStrictEqual(fresh, [false, true, true]);
+      assert.deepStrictEqual(fresh, [false, true, true, true]);
       assert.deepStrictEqual(calls, [
         { command: "/opt/homebrew/bin/brew", args: ["upgrade", "--cask", "codex"] },
       ]);
