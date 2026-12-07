@@ -38,11 +38,7 @@ import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEve
 import * as ProviderMaintenance from "@t3tools/provider-core/server/maintenanceResolver";
 import * as OpenCodeRuntime from "./OpenCodeRuntime.ts";
 import * as OpenCode2Client from "./v2/OpenCode2ClientService.ts";
-import {
-  OpenCodeDriver,
-  isLocalOpenCodeServerUrl,
-  openCodeUpdateFor,
-} from "./driver.ts";
+import { OpenCodeDriver, isLocalOpenCodeServerUrl, openCodeUpdateFor } from "./driver.ts";
 import * as OpenCodeServerLedger from "./OpenCodeServerLedger.ts";
 import {
   OPENCODE_2_RESPONSES,
@@ -1434,6 +1430,8 @@ it.layer(layer)("OpenCodeDriver runtime selection", (it) => {
       const instance = yield* OpenCodeDriver.create({
         instanceId: ProviderInstanceId.make("opencode-usage-recovery"),
         displayName: undefined,
+        // This test reads the stored Go key; the registry grants access after the user allows it.
+        usageAccess: Effect.succeed(true),
         environment: [
           {
             name: "OPENCODE_AUTH_CONTENT",
@@ -1566,6 +1564,8 @@ it.layer(layer)("OpenCodeDriver runtime selection", (it) => {
       const instance = yield* OpenCodeDriver.create({
         instanceId: ProviderInstanceId.make("opencode-go-key-only"),
         displayName: undefined,
+        // This test reads the stored Go key; the registry grants access after the user allows it.
+        usageAccess: Effect.succeed(true),
         environment: [
           {
             name: "OPENCODE_AUTH_CONTENT",
