@@ -126,6 +126,7 @@ it("keeps focus in the search box when a click picks a search result", async () 
           resultId="result-0"
           searchMatch={null}
           searchQuery="invoice"
+          scrollIntoView={false}
           onHighlight={() => {}}
           onSelect={onSelect}
           onContextMenu={() => {}}

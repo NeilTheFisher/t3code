@@ -178,10 +178,10 @@ describe("diffPanelStore", () => {
       const scopeKey = "environment-1:thread-1:branch";
       useDiffPanelSessionStore
         .getState()
-        .updateCollapsedFileKeys(scopeKey, new Set(), () => new Set(["src/app.ts"]));
+        .updateCollapsedFileKeys(scopeKey, [], new Set(), () => new Set(["src/app.ts"]));
       useDiffPanelSessionStore
         .getState()
-        .updateCollapsedFileKeys(scopeKey, new Set(), (current) => current);
+        .updateCollapsedFileKeys(scopeKey, [], new Set(), (current) => current);
 
       expect(setItem).not.toHaveBeenCalled();
       const persisted = await storage.getItem(name);
