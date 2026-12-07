@@ -1,12 +1,11 @@
-import { DEFAULT_READ_ALOUD_SETTINGS, EnvironmentId, ThreadId } from "@t3tools/contracts";
+import {
+  DEFAULT_READ_ALOUD_SETTINGS,
+  EnvironmentId,
+  MessageId,
+  ThreadId,
+} from "@t3tools/contracts";
 import { splitMarkdown } from "@t3tools/shared/markdownChunks";
 import { readAloudText } from "@t3tools/shared/read-aloud";
-import { AsyncResult } from "effect/reactivity";
-import { type ReactElement } from "react";
-import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
-import { MISSING_FILE_ACCESS_MESSAGE } from "@t3tools/client-runtime/state/assets";
-import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { type ReactElement } from "react";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
@@ -23,7 +22,7 @@ import {
   selectActiveRightPanelSurface,
   useRightPanelStore,
 } from "../rightPanelStore";
-import type { MarkdownExtensions } from "../markdown/wordsHast";
+import { markdownTree, type MarkdownExtensions } from "../markdown/wordsHast";
 import { setMarkdownTaskChecked } from "@t3tools/shared/markdownTaskEdits";
 import { HostImageUrlContext } from "./chat/hostImageUrl";
 import { getSyntaxHighlighterPromise } from "~/lib/syntaxHighlighting";
@@ -166,12 +165,52 @@ vi.mock(import("../hooks/useSettings"), async (original) => {
   return { ...actual, useClientSettings };
 });
 
+// Read aloud speaks through a playback that reports the words the test names.
+const readAloudWords = vi.hoisted(() => ({
+  emit: (_word: { start: number; end: number } | null) => {},
+}));
+// Words for formulas, as Speech Rule Engine says them, when a test renders math.
+const readAloudMath = vi.hoisted(() => ({
+  words: undefined as ((tex: string) => string | undefined) | undefined,
+}));
+vi.mock(import("../speech/readAloud"), async () => {
+  const { createReadAloudController } = await import("@t3tools/client-runtime/read-aloud");
+  return {
+    warmReadAloud: () => {},
+    readAloudController: createReadAloudController(
+      async () => {
+        const finished = Promise.withResolvers<void>();
+        return {
+          play: async () => {},
+          pause: () => {},
+          stop: () => finished.resolve(),
+          finished: finished.promise,
+          words: (listener) => {
+            readAloudWords.emit = listener;
+            return () => {
+              readAloudWords.emit = () => {};
+            };
+          },
+        };
+      },
+      undefined,
+      () => readAloudMath.words,
+    ),
+  };
+});
+
 import ChatMarkdown from "./ChatMarkdown";
 import { ChunkedMarkdown } from "./files/ChunkedMarkdown";
 import {
   chatMarkdownClipboardPayload,
   serializeRenderedMarkdownFragment,
 } from "../markdown-clipboard";
+import { readAloudController } from "../speech/readAloud";
+import {
+  jumpReadAloudOnClick,
+  readAloudHighlightRoot,
+  readAloudSourceAt,
+} from "../speech/readAloudHighlight";
 import { AudioPreview } from "./files/AudioPreview";
 
 it("paints the block and the repeated word being read aloud, and clears them on stop", async () => {
@@ -571,6 +610,7 @@ it("keeps a relative workflow run link in the app instead of opening a new windo
     expect(screen.router?.state.location.pathname).toBe("/workflows");
     expect(screen.router?.state.location.search).toMatchObject({ env: "env-1", run: "run-1" });
   });
+});
 it("loads the <picture> source for the current theme through the image route", async () => {
   setup();
   const pixel =
@@ -1731,6 +1771,58 @@ describe("ChatMarkdown copy", () => {
     },
     {
       label: "cells from a middle column into the paragraph after the table",
+      source:
+        "| Key | Pair | Note |\n| --- | --- | --- |\n| A1 | B1 | C1 |\n| A2 | B2 | C2 |\n\nAfter",
+      from: "B1",
+      to: "After",
+      text: "|  | B1 | C1 |\n| --- | --- | --- |\n| A2 | B2 | C2 |\n\nAfter",
+      cells: 6,
+    },
+    {
+      label: "cells from a nested table's second cell into the next outer row",
+      source:
+        "<table><tr><td><table><tr><td>I1</td><td>I2</td></tr></table></td><td>O1</td></tr><tr><td>O2</td><td>O3</td></tr></table>",
+      from: "I2",
+      to: "O3",
+      text: "| \\| I2 \\| \\| --- \\| | O1 |\n| --- | --- |\n| O2 | O3 |",
+      cells: 5,
+    },
+  ])(
+    "copies $label from a rendered table",
+    async ({
+      source = "| Name | Role | Score |\n| :--- | :---: | ---: |\n| Alice | Engineer | 10 |\n| Bob | Designer | 20 |",
+      from,
+      to,
+      skipTo,
+      text,
+      cells,
+    }) => {
+      setup();
+      await using screen = await renderText(source);
+      const cellNode = (shown: string) => {
+        const cell = [...screen.container.querySelectorAll("th, td, p")].find(
+          (cell) => cell.textContent === shown,
+        )!;
+        return cell.firstChild ?? cell;
+      };
+      const end = cellNode(to);
+      const range = document.createRange();
+      range.setStart(cellNode(from), 0);
+      range.setEnd(end, skipTo ? 0 : end.textContent!.length);
+      const selection = window.getSelection()!;
+      selection.removeAllRanges();
+      selection.addRange(range);
+
+      const payload = chatMarkdownClipboardPayload(selection);
+      expect(payload?.text).toBe(text);
+      const pasted = new DOMParser().parseFromString(payload!.html, "text/html");
+      expect(serializeRenderedMarkdownFragment(pasted.body)).toBe(text);
+      expect(pasted.querySelectorAll("table th, table td")).toHaveLength(cells);
+    },
+  );
+
+  it.each([
+    {
       source: "1. [ ] Install\n2. [x] Configure\n3. [ ] Test\n4. [x] Deploy",
       from: "Configure",
       to: "Deploy",
@@ -1956,7 +2048,7 @@ describe("ChatMarkdown host media", () => {
       },
     });
     await vi.waitFor(() =>
-      expect(screen.container.textContent).toContain(MISSING_FILE_ACCESS_MESSAGE),
+      expect(screen.container.textContent).toContain("This connection cannot read host files."),
     );
     expect(screen.container.textContent).not.toContain("Retry video");
   });

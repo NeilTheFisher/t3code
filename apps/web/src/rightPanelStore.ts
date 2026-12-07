@@ -1094,8 +1094,6 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
         return opened;
       },
       open: (ref, kind) => {
-        // A side chat names its own thread, so it never opens as a singleton surface.
-        if (kind === "side-chat") return;
         return set((state) =>
           userAction(state, scopedThreadKey(ref), (current) => {
             if (kind === "preview") {
@@ -1699,8 +1697,7 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
             }
             return { ...current, isOpen: !current.isOpen };
           }),
-        );
-      },
+        ),
       setThreadPanelOpen: (ref, presentation, open) =>
         set((state) => ({
           threadPanelVisibilityByThreadKey: updateThreadPanelVisibilityMap(
