@@ -928,9 +928,7 @@ export function GeneralSettingsPanel() {
           serverScoped
           settingKeys={["sidebarThreadWorkspacesEnabled"]}
           {...setting("thread-workspaces")}
-          description={gt(
-            "Group threads into named workspaces with a strip in the sidebar footer. Assign threads from their context menu or by dragging them onto a workspace.",
-          )}
+          description={gt`Group threads into named workspaces with a strip in the sidebar footer. Assign threads from their context menu or by dragging them onto a workspace.`}
           resetAction={
             settings.sidebarThreadWorkspacesEnabled !==
             DEFAULT_SERVER_SETTINGS.sidebarThreadWorkspacesEnabled ? (
@@ -952,7 +950,7 @@ export function GeneralSettingsPanel() {
               onCheckedChange={(checked) =>
                 updateSettings({ sidebarThreadWorkspacesEnabled: Boolean(checked) })
               }
-              aria-label={gt("Thread workspaces")}
+              aria-label={gt`Thread workspaces`}
             />
           }
         />

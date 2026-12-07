@@ -12,6 +12,7 @@ import {
 
 import { ProviderInstanceCard } from "./ProviderInstanceCard";
 import {
+  deriveProviderModelsForDisplay,
   nextProviderEnvironmentWithFieldSecret,
   nextProviderEnvironmentWithFieldValue,
 } from "./ProviderInstanceCard";
@@ -24,10 +25,14 @@ beforeAll(() => {
 // The server provider only needs a locale; its prop type is wider than the test uses.
 const renderCard = (element: ReactElement) =>
   renderToStaticMarkup(
-    createElement(GTProvider as ComponentType<{ locale: string; children?: ReactNode }>, {
-      locale: "en",
-      children: element,
-    }),
+    createElement(
+      GTProvider as ComponentType<{ locale: string; translations: object; children?: ReactNode }>,
+      {
+        locale: "en",
+        translations: {},
+        children: element,
+      },
+    ),
   );
 
 describe("deriveProviderModelsForDisplay", () => {

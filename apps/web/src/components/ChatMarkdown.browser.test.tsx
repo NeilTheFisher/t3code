@@ -1,4 +1,3 @@
-import { MISSING_FILE_ACCESS_MESSAGE } from "@t3tools/client-runtime/state/assets";
 import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { type ReactElement } from "react";
@@ -1262,7 +1261,7 @@ describe("ChatMarkdown host media", () => {
       },
     });
     await vi.waitFor(() =>
-      expect(screen.container.textContent).toContain(MISSING_FILE_ACCESS_MESSAGE),
+      expect(screen.container.textContent).toContain("This connection cannot read host files."),
     );
     expect(screen.container.textContent).not.toContain("Retry video");
   });

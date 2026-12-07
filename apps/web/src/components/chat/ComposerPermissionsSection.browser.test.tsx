@@ -1,13 +1,20 @@
-import { type RuntimeMode } from "@t3tools/contracts";
-import { useRef, useState } from "react";
-import { expect, it } from "vite-plus/test";
+import type { RuntimeMode } from "@t3tools/contracts";
+import { type ReactNode, useRef, useState } from "react";
+import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
+import { ComposerHandleContext, type ComposerHandleRef } from "../../composerHandleContext";
 import { ComposerContextPermissions } from "../ComposerContextPermissions";
 import { Menu, MenuPopup, MenuTrigger } from "../ui/menu";
-import { focusRequestedPermission, useComposerMenuProps } from "./composerEventScope";
-import { ComposerPermissionsSection } from "./ComposerFooterControls";
+import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import {
+  focusRequestedPermission,
+  markOpenToPermissions,
+  useComposerMenuProps,
+} from "./composerEventScope";
+import { ComposerFooterModeControls, ComposerPermissionsSection } from "./ComposerFooterControls";
+import { ComposerPickerFooter } from "./ComposerModelEffort";
 import { resolveRuntimeModeOption, runtimeModeOptions } from "./runtimeModeConfig";
 
 const options = runtimeModeOptions.map((mode) => resolveRuntimeModeOption(mode));

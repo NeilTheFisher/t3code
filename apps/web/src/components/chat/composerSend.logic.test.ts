@@ -20,7 +20,7 @@ it("detects draft edits during upload preparation without treating upload metada
   };
   const draft: ComposerThreadDraftState = {
     prompt: "before",
-    images: [],
+    images: [image],
     commitContexts: [],
     files: [
       {

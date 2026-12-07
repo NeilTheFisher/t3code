@@ -17,7 +17,7 @@ describe("context window indicator wiring", () => {
 
   it("renders the context window meter and the provider limits", () => {
     expect(threadDetailsUsageSource).toContain("export function ThreadDetailsContext");
-    expect(threadDetailsUsageSource).toContain("formatContextWindowTokens(usage.usedTokens)");
+    expect(threadDetailsUsageSource).toMatch(/formatContextWindowTokens\(usage\.usedTokens\b/);
     expect(threadDetailsUsageSource).toMatch(/limits\.windows\.map\(\(window\) => <LimitRow/);
   });
 });

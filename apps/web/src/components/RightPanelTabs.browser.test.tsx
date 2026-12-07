@@ -7,7 +7,8 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import { InputGroup, InputGroupAddon, InputGroupInput } from "~/components/ui/input-group";
 import type { RightPanelSurface } from "~/rightPanelStore";
-import { act, render } from "../../test/render";
+import { act, render, stubGlobal } from "../../test/render";
+import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import { RightPanelTabs, type RightPanelTabsProps } from "./RightPanelTabs";
 import { subscribePreviewAction } from "./preview/previewActionBus";
 
@@ -17,6 +18,59 @@ vi.mock("../navigationHistory", () => ({ canNavigateHistory: () => true, navigat
 vi.mock(import("../localApi"), async (original) => ({
   ...(await original()),
   readLocalApi: () => ({ contextMenu: { show: showContextMenu } }) as never,
+}));
+
+// Chromium starts a gesture scroll, and Electron reports its begin, only for a
+// wheel event the page did not preventDefault; it then scrolls the latched scroller.
+function trackpad() {
+  const begin = new Set<() => void>();
+  const end = new Set<() => void>();
+  const subscribe = (listeners: Set<() => void>) => (listener: () => void) => {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  };
+  let scrolling = false;
+  return {
+    bridge: {
+      onTrackpadScrollBegin: subscribe(begin),
+      onTrackpadScrollEnd: subscribe(end),
+      onMenuAction: () => () => {},
+    },
+    scroll(target: Element, deltas: readonly number[]) {
+      let scroller: Element | null = target;
+      while (
+        scroller &&
+        (scroller.scrollWidth <= scroller.clientWidth ||
+          !/auto|scroll/.test(getComputedStyle(scroller).overflowX))
+      ) {
+        scroller = scroller.parentElement;
+      }
+      for (const deltaX of deltas) {
+        const event = new WheelEvent("wheel", {
+          deltaX,
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+        });
+        target.dispatchEvent(event);
+        if (event.defaultPrevented) continue;
+        if (scroller) scroller.scrollLeft += deltaX;
+        if (scrolling) continue;
+        scrolling = true;
+        for (const listener of begin) listener();
+      }
+      if (scrolling) for (const listener of end) listener();
+      scrolling = false;
+    },
+  };
+}
+
+const surfaces: RightPanelSurface[] = Array.from({ length: 16 }, (_, index) => ({
+  id: `terminal:${index}`,
+  kind: "terminal",
+  resourceId: `${index}`,
+  terminalIds: [`${index}`],
+  activeTerminalId: `${index}`,
 }));
 
 describe("RightPanelTabs", () => {
