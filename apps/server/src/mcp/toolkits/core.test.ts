@@ -19,6 +19,7 @@ import {
   ThreadId,
   TurnItemId,
   type OrchestrationV2ProjectedTurnItem,
+  type OrchestrationV2ServerCommand,
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
@@ -937,6 +938,7 @@ it.effect("a caller cannot rewrite a scheduled task that runs above its own mode
         Layer.provide(Layer.mock(PeerLinks.PeerLinks)({})),
         Layer.provide(ServerSettings.layerTest()),
         Layer.provide(Layer.mock(RemoteDelegation.RemoteDelegation)({})),
+        Layer.provide(HandoffTestkit.layerUnused),
       ),
     ),
   ),
@@ -1467,6 +1469,7 @@ it.effect.each([
           ),
         ),
         Layer.provide(NodeCrypto.layer),
+        Layer.provide(HandoffTestkit.layerUnused),
       ),
     ),
   );
@@ -1535,6 +1538,7 @@ it.effect(
           Layer.provide(Layer.mock(PeerLinks.PeerLinks)({})),
           Layer.provide(ServerSettings.layerTest()),
           Layer.provide(Layer.mock(RemoteDelegation.RemoteDelegation)({})),
+          Layer.provide(HandoffTestkit.layerUnused),
         ),
       ),
     );
