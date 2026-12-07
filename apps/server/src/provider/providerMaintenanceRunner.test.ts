@@ -312,6 +312,23 @@ const makeTestRunner = (
   ).pipe(Effect.map(Context.get(ProviderMaintenanceRunner.ProviderMaintenanceRunner)));
 };
 
+function layerFailingLatestLookupAfterFirst() {
+  let lookups = 0;
+  return Layer.succeed(ProviderLatestVersions.ProviderLatestVersions, {
+    cached: (_key, lookup) =>
+      Effect.gen(function* () {
+        lookups += 1;
+        if (lookups > 1) {
+          return yield* Effect.die("latest lookup failed");
+        }
+        return yield* lookup;
+      }),
+    invalidate: () => Effect.void,
+    invalidateAll: Effect.void,
+    lastKnown: () => Effect.succeed(null),
+  });
+}
+
 describe("providerMaintenanceRunner", () => {
   it.effect("runs the allowlisted provider update command and records success", () => {
     const calls: Array<{ command: string; args: ReadonlyArray<string> }> = [];
@@ -671,7 +688,7 @@ describe("providerMaintenanceRunner", () => {
       });
 
       yield* updater.updateProvider(CODEX_DRIVER);
-      assert.deepStrictEqual(fresh, [false, true, true]);
+      assert.deepStrictEqual(fresh, [false, true, true, true]);
       assert.deepStrictEqual(calls, [
         { command: "/opt/homebrew/bin/brew", args: ["upgrade", "--cask", "codex"] },
       ]);

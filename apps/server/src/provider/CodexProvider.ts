@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off - the Codex models cache path and home lookup have no Path service equivalent here.
 import { resolveProviderProbeTimeoutMs } from "@t3tools/provider-core/server/snapshotProbe";
 import { pipe } from "effect/Function";
 import * as DateTime from "effect/DateTime";
@@ -7,11 +8,8 @@ import * as Equal from "effect/Equal";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-// @effect-diagnostics-next-line nodeBuiltinImport:off - one-shot JSON cache read inside tryPromise; the Path service cannot express the home-dir fallback chain.
 import * as NodeFS from "node:fs";
-// @effect-diagnostics-next-line nodeBuiltinImport:off - homedir lookup for the Codex models cache path.
 import * as NodeOS from "node:os";
-// @effect-diagnostics-next-line nodeBuiltinImport:off - joins the models_cache.json path for the cache read above.
 import * as NodePath from "node:path";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
@@ -404,7 +402,6 @@ function enrichCodexModelsFromCache(
 }
 
 async function readCodexModelCache(homePath: string | undefined): Promise<unknown> {
-  // @effect-diagnostics-next-line nodeBuiltinImport:off - a one-shot sync-ish JSON cache read inside tryPromise; the Path service cannot express the fallback chain.
   const defaultHome = NodePath.join(NodeOS.homedir(), ".codex");
   const candidates = homePath && homePath !== defaultHome ? [homePath, defaultHome] : [defaultHome];
   for (const candidate of candidates) {

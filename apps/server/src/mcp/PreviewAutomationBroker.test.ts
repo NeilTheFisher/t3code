@@ -5,6 +5,8 @@ import { expect, it } from "@effect/vitest";
 import {
   EnvironmentId,
   PreviewAutomationClientDisconnectedError,
+  PreviewAutomationMalformedResponseError,
+  PreviewAutomationNoAvailableHostError,
   PreviewTabId,
   ProviderInstanceId,
   ThreadId,
