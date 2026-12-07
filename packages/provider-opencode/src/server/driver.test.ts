@@ -1363,6 +1363,8 @@ it.layer(layer)("OpenCodeDriver runtime selection", (it) => {
       const instance = yield* OpenCodeDriver.create({
         instanceId: ProviderInstanceId.make("opencode-usage-recovery"),
         displayName: undefined,
+        // This test reads the stored Go key; the registry grants access after the user allows it.
+        usageAccess: Effect.succeed(true),
         environment: [
           {
             name: "OPENCODE_AUTH_CONTENT",
@@ -1495,6 +1497,8 @@ it.layer(layer)("OpenCodeDriver runtime selection", (it) => {
       const instance = yield* OpenCodeDriver.create({
         instanceId: ProviderInstanceId.make("opencode-go-key-only"),
         displayName: undefined,
+        // This test reads the stored Go key; the registry grants access after the user allows it.
+        usageAccess: Effect.succeed(true),
         environment: [
           {
             name: "OPENCODE_AUTH_CONTENT",
