@@ -187,6 +187,7 @@ export function createSidebarSortingStrategy(input: {
   snoozedThreadCount?: number;
   cardHeight?: number;
   slimHeight?: number;
+  boundaryLabelHeight?: number;
 }): SortingStrategy {
   if (input.enabled === false) return () => stationary;
   const { items } = input;
@@ -253,6 +254,8 @@ export function createSidebarSortingStrategy(input: {
       slimHeight !== undefined ? slimHeight / 36 : (headerScale ?? (cardHeight ?? 82) / 82);
     cardHeight ??= 82 * scale;
     slimHeight ??= 36 * scale;
+    const boundaryLabelHeight =
+      input.boundaryLabelHeight === undefined ? undefined : input.boundaryLabelHeight * scale;
     const group = groups[target.section];
     const order = target.section === "settled" ? input.settledOrder : target.rows;
     const ranks = new Map(order.map((key, index) => [key, index]));
@@ -326,7 +329,7 @@ export function createSidebarSortingStrategy(input: {
         (item.marker === "pinned-header" || item.marker === "pinned-divider")
       ) {
         // Each boundary cancels the list's 1px gap with a negative margin.
-        return (rect?.height ?? 0) - 1;
+        return boundaryLabelHeight ?? (rect?.height ?? 0) - 1;
       }
       // A group drag shows no drop hints, so its placeholders keep their empty height.
       return item.kind === "marker" && item.marker.endsWith("placeholder")

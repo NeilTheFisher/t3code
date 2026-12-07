@@ -186,6 +186,7 @@ function LinkRowImpl({
     reference !== null && status !== null && status.state !== "merged"
       ? {
           ...reference,
+          provider: linkHost.kind,
           host: link.host,
           environmentId: threadRef.environmentId,
           state: status.state,

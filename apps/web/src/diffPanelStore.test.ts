@@ -13,7 +13,6 @@ import {
   isGitDiffSelection,
   resolveToolCallDiffTarget,
   selectThreadDiffPanelSelection,
-  selectThreadGitRepositoryPath,
   useDiffPanelSessionStore,
   useDiffPanelStore,
 } from "./diffPanelStore";
@@ -232,10 +231,10 @@ describe("diffPanelStore", () => {
       const scopeKey = "environment-1:thread-1:branch";
       useDiffPanelSessionStore
         .getState()
-        .updateCollapsedFileKeys(scopeKey, new Set(), () => new Set(["src/app.ts"]));
+        .updateCollapsedFileKeys(scopeKey, [], new Set(), () => new Set(["src/app.ts"]));
       useDiffPanelSessionStore
         .getState()
-        .updateCollapsedFileKeys(scopeKey, new Set(), (current) => current);
+        .updateCollapsedFileKeys(scopeKey, [], new Set(), (current) => current);
 
       expect(setItem).not.toHaveBeenCalled();
       const persisted = await storage.getItem(name);
@@ -247,15 +246,16 @@ describe("diffPanelStore", () => {
   });
 
   it("defaults each thread to branch changes when the working tree is clean", () => {
-    expect(
-      selectThreadDiffPanelSelection(useDiffPanelStore.getState(), THREAD_REF),
-    ).toEqual({ kind: "branch", baseRef: null });
+    expect(selectThreadDiffPanelSelection(useDiffPanelStore.getState(), THREAD_REF)).toEqual({
+      kind: "branch",
+      baseRef: null,
+    });
   });
 
   it("defaults each thread to working changes when the working tree is dirty", () => {
-    expect(
-      selectThreadDiffPanelSelection(useDiffPanelStore.getState(), THREAD_REF, true),
-    ).toEqual({ kind: "unstaged" });
+    expect(selectThreadDiffPanelSelection(useDiffPanelStore.getState(), THREAD_REF, true)).toEqual({
+      kind: "unstaged",
+    });
   });
 
   it("defaults to Changes before a thread is selected", () => {
@@ -272,17 +272,19 @@ describe("diffPanelStore", () => {
     store.selectTurn(THREAD_REF, RunId.make("turn-1"));
     store.selectGitScope(THREAD_REF, "branch");
 
-    expect(
-      selectThreadDiffPanelSelection(useDiffPanelStore.getState(), THREAD_REF),
-    ).toEqual({ kind: "branch", baseRef: "origin/release" });
+    expect(selectThreadDiffPanelSelection(useDiffPanelStore.getState(), THREAD_REF)).toEqual({
+      kind: "branch",
+      baseRef: "origin/release",
+    });
   });
 
   it("preserves an explicit branch selection", () => {
     useDiffPanelStore.getState().selectGitScope(THREAD_REF, "branch");
 
-    expect(
-      selectThreadDiffPanelSelection(useDiffPanelStore.getState(), THREAD_REF),
-    ).toEqual({ kind: "branch", baseRef: null });
+    expect(selectThreadDiffPanelSelection(useDiffPanelStore.getState(), THREAD_REF)).toEqual({
+      kind: "branch",
+      baseRef: null,
+    });
   });
 
   it("clears incompatible selection fields when changing scopes", () => {
@@ -290,14 +292,15 @@ describe("diffPanelStore", () => {
     store.selectTurn(THREAD_REF, RunId.make("turn-1"), "src/app.ts");
     store.selectGitScope(THREAD_REF, "unstaged");
 
-    expect(
-      selectThreadDiffPanelSelection(useDiffPanelStore.getState(), THREAD_REF),
-    ).toEqual({ kind: "unstaged" });
+    expect(selectThreadDiffPanelSelection(useDiffPanelStore.getState(), THREAD_REF)).toEqual({
+      kind: "unstaged",
+    });
 
     useDiffPanelStore.getState().selectBranchBaseRef(THREAD_REF, " origin/main ");
-    expect(
-      selectThreadDiffPanelSelection(useDiffPanelStore.getState(), THREAD_REF),
-    ).toEqual({ kind: "branch", baseRef: "origin/main" });
+    expect(selectThreadDiffPanelSelection(useDiffPanelStore.getState(), THREAD_REF)).toEqual({
+      kind: "branch",
+      baseRef: "origin/main",
+    });
   });
 
   it("clears a thread's turn and file when selecting working tree without changing another thread's branch base", () => {
@@ -312,17 +315,19 @@ describe("diffPanelStore", () => {
 
     store.selectGitScope(THREAD_REF, "unstaged");
 
-    const { byThreadKey } = useDiffPanelStore.getState();
-    expect(selectThreadDiffPanelSelection(byThreadKey, THREAD_REF)).toEqual({ kind: "unstaged" });
-    expect(selectThreadDiffPanelSelection(byThreadKey, otherThreadRef)).toEqual({
+    expect(selectThreadDiffPanelSelection(useDiffPanelStore.getState(), THREAD_REF)).toEqual({
+      kind: "unstaged",
+    });
+    expect(selectThreadDiffPanelSelection(useDiffPanelStore.getState(), otherThreadRef)).toEqual({
       kind: "branch",
       baseRef: "origin/main",
     });
 
     store.selectGitScope(THREAD_REF, "branch");
-    expect(
-      selectThreadDiffPanelSelection(useDiffPanelStore.getState(), THREAD_REF),
-    ).toEqual({ kind: "branch", baseRef: "origin/release" });
+    expect(selectThreadDiffPanelSelection(useDiffPanelStore.getState(), THREAD_REF)).toEqual({
+      kind: "branch",
+      baseRef: "origin/release",
+    });
   });
 
   it("increments the reveal request when opening the same turn file again", () => {
@@ -330,9 +335,12 @@ describe("diffPanelStore", () => {
     useDiffPanelStore.getState().selectTurn(THREAD_REF, turnId, "src/app.ts");
     useDiffPanelStore.getState().selectTurn(THREAD_REF, turnId, "src/app.ts");
 
-    expect(
-      selectThreadDiffPanelSelection(useDiffPanelStore.getState(), THREAD_REF),
-    ).toEqual({ kind: "turn", turnId, filePath: "src/app.ts", revealRequestId: 2 });
+    expect(selectThreadDiffPanelSelection(useDiffPanelStore.getState(), THREAD_REF)).toEqual({
+      kind: "turn",
+      turnId,
+      filePath: "src/app.ts",
+      revealRequestId: 2,
+    });
   });
 
   it("restores the selected branch base after visiting another scope", () => {
@@ -340,9 +348,10 @@ describe("diffPanelStore", () => {
     useDiffPanelStore.getState().selectGitScope(THREAD_REF, "unstaged");
     useDiffPanelStore.getState().selectGitScope(THREAD_REF, "branch");
 
-    expect(
-      selectThreadDiffPanelSelection(useDiffPanelStore.getState(), THREAD_REF),
-    ).toEqual({ kind: "branch", baseRef: "origin/main" });
+    expect(selectThreadDiffPanelSelection(useDiffPanelStore.getState(), THREAD_REF)).toEqual({
+      kind: "branch",
+      baseRef: "origin/main",
+    });
   });
 
   it("reconciles a missing turn selection to the latest available turn", () => {
@@ -351,9 +360,7 @@ describe("diffPanelStore", () => {
     useDiffPanelStore.getState().selectTurn(THREAD_REF, missingTurnId, "src/app.ts");
     useDiffPanelStore.getState().reconcileTurnSelection(THREAD_REF, [latestTurnId]);
 
-    expect(
-      selectThreadDiffPanelSelection(useDiffPanelStore.getState(), THREAD_REF),
-    ).toEqual({
+    expect(selectThreadDiffPanelSelection(useDiffPanelStore.getState(), THREAD_REF)).toEqual({
       kind: "turn",
       turnId: latestTurnId,
       filePath: "src/app.ts",

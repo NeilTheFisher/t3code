@@ -483,7 +483,7 @@ export function ScheduledTasksSettings(target: {
     if (target.taskId === undefined) return;
     void navigate({
       to: "/settings/scheduled-tasks",
-      search: ({ taskId: _closed, ...rest }: { taskId?: string; [key: string]: unknown }) => rest,
+      search: ({ taskId: _closed, ...rest }) => rest,
       replace: true,
     });
   };
