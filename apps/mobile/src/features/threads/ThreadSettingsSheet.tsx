@@ -726,6 +726,7 @@ function ThreadSettingsSessionProvider(
       props.selectedModel,
       props.serverConfig,
       setPendingModel,
+      setStagedPrompt,
     ],
   );
 
