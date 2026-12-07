@@ -26,6 +26,12 @@ import {
   type OrchestrationV2ProviderThread,
   type OrchestrationV2ThreadLaunchInput,
 } from "@t3tools/contracts/orchestrationV2";
+import {
+  IssueTrackerKind,
+  type IssueDetail,
+  type IssueRef,
+  type ThreadIssueLink,
+} from "@t3tools/contracts/issue";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
@@ -33,7 +39,10 @@ import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
   decodeComposerContextFragment,
 } from "@t3tools/shared/composerContextClipboard";
-import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
+import {
+  environmentContextRecord,
+  formatComposerContextReference,
+} from "@t3tools/shared/composerContextReferences";
 import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
@@ -62,6 +71,8 @@ import {
   readVoiceRecording,
   saveVoiceRecording,
 } from "~/lib/voiceRecordingStore";
+import stylesheet from "~/index.css?inline";
+import { usePromptStashStore } from "~/promptStashStore";
 import { useRightPanelStore } from "~/rightPanelStore";
 import {
   addPreparingComposerImages,
@@ -75,12 +86,16 @@ import {
   CODEX_PROVIDER,
   ENVIRONMENT_ID,
   PROJECT_ID,
+  answerAssetUrls,
   answerRpc,
   dispatchedCommands,
+  emitThreadEvent,
+  hasPendingAssetUrl,
   installFakeEnvironment,
   pushThreadEvent,
   rejectPendingCommand,
   threadWithHistory,
+  threadWithQuestion,
   type FakeDriver,
 } from "../../test/fakeEnvironment";
 import { openApp } from "../../test/openApp";
@@ -160,11 +175,6 @@ vi.mock(import("~/lib/imageCompression"), async (original) => {
     },
   };
 });
-
-vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
-  ...(await original()),
-  trackRpcRequestSent: () => {},
-}));
 
 it("shows the read-aloud control on assistant messages when speech is enabled", async () => {
   const thread = threadWithHistory("tts-playback", 1);

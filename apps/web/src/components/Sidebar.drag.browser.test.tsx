@@ -20,6 +20,7 @@ import { makeThreadFixture } from "../test-fixtures";
 import { SidebarSearchResultRow } from "./sidebar/SidebarThreadRow";
 
 // The socket is the only fake layer.
+// oxlint-disable-next-line t3code/no-mock-soup-in-tests -- no browser driver exists to run the fake environment against.
 vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (importOriginal) => {
   const [actual, { fakeDriver }, Layer] = await Promise.all([
     importOriginal<{ readonly ConnectionDriver: Context.Key<unknown, FakeDriver> }>(),
@@ -28,11 +29,6 @@ vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (i
   ]);
   return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
 });
-
-vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
-  ...(await original()),
-  trackRpcRequestSent: () => {},
-}));
 
 it("shows the titled preview inside and outside search results from a collapsed folder", async () => {
   await page.viewport(1400, 900);
@@ -126,6 +122,7 @@ it("keeps focus in the search box when a click picks a search result", async () 
           resultId="result-0"
           searchMatch={null}
           searchQuery="invoice"
+          scrollIntoView={false}
           onHighlight={() => {}}
           onSelect={onSelect}
           onContextMenu={() => {}}
