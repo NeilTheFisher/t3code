@@ -39,6 +39,15 @@ export const OPENCODE_2_WORKSPACE_RESPONSES = {
   },
 } satisfies Record<string, RecordedResponse>;
 
+export const OPENCODE_2_SKILL_EVENTS = {
+  scanCommands:
+    '{"id":"evt_2166d464c001SsOdwlKFp696kN","created":1795672589900,"type":"command.updated","location":{"directory":"/work"},"data":{}}',
+  scanSkills:
+    '{"id":"evt_2166d464e001YEzhFl7mAlBitq","created":1795672589902,"type":"skill.updated","location":{"directory":"/work"},"data":{}}',
+  skillAdded:
+    '{"id":"evt_2166d5160001YtAz1aBpkG7u8o","created":1795672592736,"type":"skill.updated","location":{"directory":"/work"},"data":{}}',
+};
+
 export const OPENCODE_1_RESPONSES = {
   "/api/info": { status: 200, contentType: "text/html", body: SPA_HTML },
   "/global/health": {
