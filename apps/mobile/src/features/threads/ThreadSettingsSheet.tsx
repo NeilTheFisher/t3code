@@ -39,7 +39,6 @@ import {
   useRef,
   useState,
   type ReactNode,
-  useCallback,
 } from "react";
 import { Alert, Pressable, ScrollView, View } from "react-native";
 import { READABLE_WIDTH_STYLE, ROW_MIN_HEIGHT } from "../../components/ui/listMetrics";
@@ -582,6 +581,18 @@ function ThreadSettingsSessionProvider(
   };
 
   const pressModel = (option: ModelOption) => {
+    if (props.serverConfig && props.hasStartedSession && props.selectedModel) {
+      const blockReason = getStartedThreadModelChangeBlockReason({
+        providers: props.serverConfig.providers,
+        hasStartedSession: props.hasStartedSession,
+        currentModelSelection: props.selectedModel,
+        nextModelSelection: option.selection,
+      });
+      if (blockReason) {
+        Alert.alert(blockReason.title, blockReason.description);
+        return;
+      }
+    }
     const selection = pendingModelAfterPress({
       pressed: option,
       pressedIsApplied: isApplied(option),
@@ -605,43 +616,6 @@ function ThreadSettingsSessionProvider(
     }
     props.onClose();
   };
-  const pressModel = useCallback(
-    (option: ModelOption) => {
-      if (props.serverConfig && props.hasStartedSession && props.selectedModel) {
-        const blockReason = getStartedThreadModelChangeBlockReason({
-          providers: props.serverConfig.providers,
-          hasStartedSession: props.hasStartedSession,
-          currentModelSelection: props.selectedModel,
-          nextModelSelection: option.selection,
-        });
-        if (blockReason) {
-          Alert.alert(blockReason.title, blockReason.description);
-          return;
-        }
-      }
-      void Haptics.selectionAsync();
-      if (isApplied(option) || option.key !== pendingModel?.key) {
-        setStagedPrompt(null);
-      }
-      setPendingModel((current) =>
-        pendingModelAfterPress({
-          current,
-          pressed: option,
-          pressedIsApplied: isApplied(option),
-          restoreSelection: props.restoreSelection,
-        }),
-      );
-    },
-    [
-      isApplied,
-      pendingModel?.key,
-      props.hasStartedSession,
-      props.restoreSelection,
-      props.selectedModel,
-      props.serverConfig,
-      setPendingModel,
-    ],
-  );
 
   const environmentId = props.environmentId;
   // Like the web picker's open tab: scanning every provider would spawn a probe per provider.
