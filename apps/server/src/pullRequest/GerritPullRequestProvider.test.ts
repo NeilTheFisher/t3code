@@ -440,7 +440,7 @@ describe("diff", () => {
     });
   });
 
-  it.effect("reads a selected patch set against its own parent", () => {
+  it.effect("reads the first patch set against its parent", () => {
     const queries: Array<string> = [];
     const run = vi.fn<VcsProcess.VcsProcess["Service"]["run"]>((request) =>
       Effect.succeed(output(request.args[0] === "diff" ? "diff --git a/a.js b/a.js\n" : "")),
@@ -484,6 +484,101 @@ describe("diff", () => {
           args: ["diff", "parent1", "refs/t3-gerrit/1234/1", "--no-color"],
         }),
       );
+    });
+  });
+
+  it.effect("reads a later patch set against the one before it", () => {
+    const run = vi.fn<VcsProcess.VcsProcess["Service"]["run"]>((request) =>
+      Effect.succeed(output(request.args[0] === "diff" ? "diff --git a/a.js b/a.js\n" : "")),
+    );
+    return Effect.gen(function* () {
+      const provider = yield* makeProvider({
+        queryChanges: () =>
+          Effect.succeed(
+            page(
+              changeRecord({
+                patchSets: [
+                  {
+                    number: 1,
+                    revision: "rev1",
+                    ref: "refs/changes/34/1234/1",
+                    parents: ["parent1"],
+                  },
+                  {
+                    number: 2,
+                    revision: "rev2",
+                    ref: "refs/changes/34/1234/2",
+                    parents: ["parent2"],
+                  },
+                ],
+              }),
+            ),
+          ),
+        run,
+      });
+      yield* provider.getDiff({ ...changeRef, commit: "rev2" });
+
+      expect(run).toHaveBeenCalledWith(
+        expect.objectContaining({
+          args: ["fetch", "origin", "refs/changes/34/1234/2:refs/t3-gerrit/1234/2"],
+        }),
+      );
+      expect(run).toHaveBeenCalledWith(
+        expect.objectContaining({
+          args: ["fetch", "origin", "refs/changes/34/1234/1:refs/t3-gerrit/1234/previous-1"],
+        }),
+      );
+      expect(run).toHaveBeenCalledWith(
+        expect.objectContaining({
+          args: ["diff", "rev1", "refs/t3-gerrit/1234/2", "--no-color"],
+        }),
+      );
+    });
+  });
+
+  it.effect("reads a selected patch set's files from the previous patch set", () => {
+    const run = vi.fn<VcsProcess.VcsProcess["Service"]["run"]>((request) =>
+      Effect.succeed(output(request.args[0] === "show" ? `content of ${request.args[1]}` : "")),
+    );
+    return Effect.gen(function* () {
+      const provider = yield* makeProvider({
+        queryChanges: () =>
+          Effect.succeed(
+            page(
+              changeRecord({
+                patchSets: [
+                  {
+                    number: 1,
+                    revision: "rev1",
+                    ref: "refs/changes/34/1234/1",
+                    parents: ["parent1"],
+                  },
+                  {
+                    number: 2,
+                    revision: "rev2",
+                    ref: "refs/changes/34/1234/2",
+                    parents: ["parent2"],
+                  },
+                ],
+              }),
+            ),
+          ),
+        run,
+      });
+      const contents = yield* provider.getDiffFileContents({
+        ...changeRef,
+        commit: "rev2",
+        changeType: "change",
+        oldPath: "a.js",
+        newPath: "a.js",
+      });
+
+      expect(run).toHaveBeenCalledWith(expect.objectContaining({ args: ["show", "rev1:a.js"] }));
+      expect(run).toHaveBeenCalledWith(
+        expect.objectContaining({ args: ["show", "refs/t3-gerrit/1234/2:a.js"] }),
+      );
+      expect(contents.oldContents).toContain("content of rev1:a.js");
+      expect(contents.newContents).toContain("content of refs/t3-gerrit/1234/2:a.js");
     });
   });
 
