@@ -7,10 +7,41 @@ import {
   getDiffLineStat,
   getRenderablePatch,
   getRenderablePatchSections,
+  getRenderableSingleFilePatch,
   trimTruncatedHunk,
   resolveFileDiffPath,
   resolveFileDiffPreviousPath,
 } from "./diffRendering";
+
+describe("getRenderableSingleFilePatch", () => {
+  it("names a headerless provider hunk after the changed file", () => {
+    const patch = ["@@ -1,1 +1,3 @@", "-old", "+one", "+two", "+three"].join("\n");
+
+    const renderable = getRenderableSingleFilePatch(patch, "notes/Voice message draft.md");
+
+    expect(renderable?.kind).toBe("files");
+    if (renderable?.kind !== "files") return;
+    expect(renderable.files.map(resolveFileDiffPath)).toEqual(["notes/Voice message draft.md"]);
+    expect(getDiffLineStat(renderable.files)).toEqual({ additions: 3, deletions: 1 });
+  });
+
+  it("leaves a patch that already has file headers alone", () => {
+    const patch = [
+      "diff --git a/a.ts b/a.ts",
+      "--- a/a.ts",
+      "+++ b/a.ts",
+      "@@ -1 +1 @@",
+      "-old",
+      "+new",
+    ].join("\n");
+
+    const renderable = getRenderableSingleFilePatch(patch, "a.ts");
+
+    expect(renderable?.kind).toBe("files");
+    if (renderable?.kind !== "files") return;
+    expect(renderable.files.map(resolveFileDiffPath)).toEqual(["a.ts"]);
+  });
+});
 
 describe("getRenderablePatch", () => {
   it("hides indentation changes around inserted JSX without moving review lines", () => {

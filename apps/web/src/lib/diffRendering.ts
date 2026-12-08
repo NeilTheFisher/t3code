@@ -436,6 +436,35 @@ export function getRenderablePatch(
 }
 
 /**
+ * A provider can send one file's hunk without the `---`/`+++` headers Git adds, such as a
+ * Claude edit. Parse it against a placeholder name and show it under the path we know.
+ */
+export function getRenderableSingleFilePatch(
+  patch: string | undefined,
+  filePath: string,
+  cacheScope = "inline-file-change",
+  options: RenderablePatchOptions = {},
+): RenderablePatch | null {
+  if (!patch?.trim()) return null;
+  if (!patch.trimStart().startsWith("@@")) {
+    return getRenderablePatch(patch, cacheScope, options);
+  }
+  const wrapped = `diff --git a/file b/file\n--- a/file\n+++ b/file\n${patch.replace(/^\s+/, "")}`;
+  const parsed = getRenderablePatch(wrapped, cacheScope, options);
+  if (parsed?.kind !== "files") return parsed;
+  const named = (file: FileDiffMetadata): FileDiffMetadata => ({
+    ...file,
+    name: filePath,
+    prevName: filePath,
+  });
+  return {
+    ...parsed,
+    files: parsed.files.map(named),
+    sourceFiles: parsed.sourceFiles.map(named),
+  };
+}
+
+/**
  * Several patches as one file list. Each file is named from the folder the patches share, so the
  * same path in two repositories stays two files.
  */
