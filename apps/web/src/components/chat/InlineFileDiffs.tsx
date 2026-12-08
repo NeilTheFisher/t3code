@@ -5,7 +5,7 @@ import { memo, useEffect, useState } from "react";
 import {
   expandPartialPatchWithCurrentFile,
   getDiffLineStat,
-  getRenderablePatch,
+  getRenderableSingleFilePatch,
   resolveDiffThemeName,
   resolveFileDiffPath,
 } from "../../lib/diffRendering";
@@ -31,9 +31,12 @@ const InlineFileDiff = memo(function InlineFileDiff(props: {
   wordWrap: boolean;
 }) {
   const { change } = props;
-  const renderable = getRenderablePatch(change.patch, `inline-file-change:${change.filePath}`, {
-    upgradeFullContextFiles: true,
-  });
+  const renderable = getRenderableSingleFilePatch(
+    change.patch,
+    change.filePath,
+    `inline-file-change:${change.filePath}`,
+    { upgradeFullContextFiles: true },
+  );
   const parsedFile = renderable?.kind === "files" ? renderable.files[0] : undefined;
   const [expandedFile, setExpandedFile] = useState(parsedFile);
 
@@ -57,8 +60,9 @@ const InlineFileDiff = memo(function InlineFileDiff(props: {
           file.contents,
         );
         if (!fullPatch) return;
-        const expanded = getRenderablePatch(
+        const expanded = getRenderableSingleFilePatch(
           fullPatch,
+          change.filePath,
           `inline-file-change-expanded:${change.filePath}`,
         );
         const next = expanded?.kind === "files" ? expanded.files[0] : undefined;
