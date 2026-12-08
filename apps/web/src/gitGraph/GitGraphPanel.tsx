@@ -37,8 +37,9 @@ import * as DateTime from "effect/DateTime";
 import { readLocalApi } from "~/localApi";
 import { cn } from "~/lib/utils";
 import { useEnvironmentScope } from "~/state/session";
-import { useThreadShells } from "~/state/entities";
+import { useQuietThreadShells } from "~/state/entities";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { subscribeDocumentReturn } from "~/lib/documentActivity";
 import { vcsEnvironment } from "~/state/vcs";
 import { useEnvironmentQuery } from "~/state/query";
 
@@ -866,7 +867,7 @@ export function GitGraphPanel(props: {
 
   // Threads in this environment, so a checkout can name the thread that lives in
   // it (and a checkout without one can offer to start it).
-  const environmentThreads = useThreadShells().filter(
+  const environmentThreads = useQuietThreadShells().filter(
     (thread) => thread.environmentId === props.environmentId && thread.archivedAt === null,
   );
   const graphThreads: MockThread[] = environmentThreads.map((thread) => ({
@@ -1047,6 +1048,11 @@ export function GitGraphPanel(props: {
     showNotice(`Removed ${target.branch}`);
     reloadGraphRef.current?.();
   };
+
+  // Coming back to the window covers a commit made in an external terminal while the
+  // panel stayed mounted, where no status stream event is guaranteed.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Window focus is the external trigger for a re-read.
+  useEffect(() => subscribeDocumentReturn(() => reloadGraphRef.current?.()), []);
 
   // A refresh re-reads at the current limit and keeps what is on screen until it lands.
   const reloadGraph = () => {
