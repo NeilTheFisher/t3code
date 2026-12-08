@@ -437,10 +437,13 @@ export const make = Effect.gen(function* () {
       },
       operation,
     );
-    const patchSet =
+    const patchSets = record.patchSets ?? [];
+    const selectedIndex =
       input.commit === undefined
-        ? currentPatchSet(record)
-        : ((record.patchSets ?? []).find((entry) => entry.revision === input.commit) ?? null);
+        ? -1
+        : patchSets.findIndex((entry) => entry.revision === input.commit);
+    const patchSet =
+      input.commit === undefined ? currentPatchSet(record) : (patchSets[selectedIndex] ?? null);
     if (input.commit !== undefined && patchSet === null) {
       return yield* failure(operation, `Gerrit has no patch set ${input.commit} for this change.`);
     }
@@ -449,7 +452,17 @@ export const make = Effect.gen(function* () {
     if (ref === undefined || number === undefined) {
       return yield* failure(operation, "Gerrit did not report a patch set for the change.");
     }
-    return { ref, number, parent: patchSet?.parents?.[0] ?? null };
+    // A selected patch set reads as that patch set's own change, so its base is the
+    // patch set before it; the first patch set has only the commit parent.
+    const previous = selectedIndex > 0 ? patchSets[selectedIndex - 1] : null;
+    return {
+      ref,
+      number,
+      parent: patchSet?.parents?.[0] ?? null,
+      previousRef: previous?.ref ?? null,
+      previousNumber: previous?.number ?? null,
+      previousRevision: previous?.revision ?? null,
+    };
   });
 
   const git = (cwd: string, operation: string, args: ReadonlyArray<string>) =>
@@ -722,12 +735,23 @@ export const make = Effect.gen(function* () {
       const remote = yield* resolveRemote(input.cwd, input.host, "getDiff");
       const revision = `refs/t3-gerrit/${input.number}/${patchSet.number}`;
       yield* fetchRef(input.cwd, remote, patchSet.ref, revision);
+      // The previous patch set is not always an ancestor after a Gerrit rebase, so
+      // fetch it as well rather than assume the selected ref brought it along.
+      if (patchSet.previousRef !== null && patchSet.previousNumber !== null) {
+        yield* fetchRef(
+          input.cwd,
+          remote,
+          patchSet.previousRef,
+          `refs/t3-gerrit/${input.number}/previous-${patchSet.previousNumber}`,
+        );
+      }
+      const base = patchSet.previousRevision ?? patchSet.parent;
       const output = yield* git(
         input.cwd,
         "getDiff",
-        patchSet.parent === null
+        base === null
           ? ["diff-tree", "-p", "--root", "--no-commit-id", revision]
-          : ["diff", patchSet.parent, revision, "--no-color"],
+          : ["diff", base, revision, "--no-color"],
       );
       if (Number(output.exitCode) !== 0) {
         return yield* failure("getDiff", "Git could not diff the Gerrit change.");
@@ -745,6 +769,14 @@ export const make = Effect.gen(function* () {
         const remote = yield* resolveRemote(input.cwd, input.host, "getDiffFileContents");
         const revision = `refs/t3-gerrit/${input.number}/${patchSet.number}`;
         yield* fetchRef(input.cwd, remote, patchSet.ref, revision);
+        if (patchSet.previousRef !== null && patchSet.previousNumber !== null) {
+          yield* fetchRef(
+            input.cwd,
+            remote,
+            patchSet.previousRef,
+            `refs/t3-gerrit/${input.number}/previous-${patchSet.previousNumber}`,
+          );
+        }
         const show = (rev: string, path: string) =>
           git(input.cwd, "getDiffFileContents", ["show", `${rev}:${path}`]).pipe(
             Effect.flatMap((output) =>
@@ -759,9 +791,9 @@ export const make = Effect.gen(function* () {
           );
         const [oldContents, newContents] = yield* Effect.all(
           [
-            input.changeType === "new" || patchSet.parent === null
+            input.changeType === "new" || (patchSet.previousRevision ?? patchSet.parent) === null
               ? Effect.succeed("")
-              : show(patchSet.parent, input.oldPath),
+              : show(patchSet.previousRevision ?? patchSet.parent!, input.oldPath),
             input.changeType === "deleted" ? Effect.succeed("") : show(revision, input.newPath),
           ],
           { concurrency: 2 },
