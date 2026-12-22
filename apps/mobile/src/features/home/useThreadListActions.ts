@@ -4,24 +4,19 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
 import { showThreadUndoNotice } from "./thread-undo-notice";
 import { canSnooze } from "@t3tools/client-runtime/state/thread-settled";
-import {
-  AuthOrchestrationOperateScope,
-  AuthSettingsWriteScope,
-  threadWorkspaceAssignmentKey,
-} from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Haptics from "expo-haptics";
 import { type M, useMessages, msg, part, plural } from "gt-react-native";
-import { useCallback, useRef } from "react";
+import { useRef } from "react";
 
 import { withThreadDismissal } from "./thread-dismissal";
 import * as Dialog from "../../components/ui/Dialog";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { refreshArchivedThreadsForEnvironment } from "../archive/useArchivedThreadSnapshots";
-import { planThreadWorkspaceAssignment } from "../../state/threadWorkspaces";
 import { pinOrderKeyBetween } from "@t3tools/client-runtime/state/thread-sort";
 import { appAtomRegistry } from "../../state/atom-registry";
-import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
+import { environmentServerConfigsAtom } from "../../state/server";
 import { connectedEnvironmentIdsAtom } from "../../state/presentation";
 import { readEnvironmentScope, readEnvironmentScopeDenied } from "../../state/session";
 import { clearComposerDraft } from "../../state/use-composer-drafts";
@@ -311,10 +306,6 @@ export function useThreadListActions(): {
     onDeleted?: (deletedKeys: ReadonlySet<string>) => void,
     onSettled?: (deletedKeys: ReadonlySet<string>) => void,
   ) => void;
-  readonly fileThreadInWorkspace: (
-    thread: EnvironmentThreadShell,
-    workspaceId: string | null,
-  ) => Promise<boolean>;
 } {
   const m = useMessages();
   const executeAction = useThreadActionExecutor();
@@ -334,9 +325,6 @@ export function useThreadListActions(): {
     reportFailure: false,
   });
   const updateThreadMetadata = useAtomCommand(threadEnvironment.updateMetadata, {
-    reportFailure: false,
-  });
-  const updateServerSettings = useAtomCommand(serverEnvironment.updateSettings, {
     reportFailure: false,
   });
   const snoozeInFlightThreadKeys = useRef(new Set<string>());
@@ -1745,52 +1733,6 @@ export function useThreadListActions(): {
     });
   };
 
-  const fileThreadInWorkspace = useCallback(
-    async (thread: EnvironmentThreadShell, workspaceId: string | null) => {
-      if (!readEnvironmentScope(thread.environmentId, AuthSettingsWriteScope)) {
-        Dialog.alert(
-          m(msg("Could not move thread")),
-          m(msg("This connection cannot change workspace settings.")),
-        );
-        return false;
-      }
-      const settings = appAtomRegistry.get(
-        serverEnvironment.settingsValueAtom(thread.environmentId),
-      );
-      if (settings === null || settings === undefined) {
-        Dialog.alert(
-          m(msg("Could not move thread")),
-          m(msg("This environment's settings are not loaded.")),
-        );
-        return false;
-      }
-      const patch = planThreadWorkspaceAssignment({
-        settings,
-        threadKey: threadWorkspaceAssignmentKey(thread.environmentId, thread.id),
-        workspaceId,
-      });
-      if (patch === null) {
-        Dialog.alert(m(msg("Could not move thread")), m(msg("That workspace no longer exists.")));
-        return false;
-      }
-      selectionHaptic();
-      const result = await updateServerSettings({
-        environmentId: thread.environmentId,
-        input: { patch },
-      });
-      if (result._tag === "Failure") {
-        const error = Cause.squash(result.cause);
-        Dialog.alert(
-          m(msg("Could not move thread")),
-          error instanceof Error ? error.message : m(msg("Try again.")),
-        );
-        return false;
-      }
-      return true;
-    },
-    [m, updateServerSettings],
-  );
-
   // Stable, so a list that re-renders does not re-render every row these reach.
   // `moveThread` looks up its own row, and refuses while a list holds older rows.
   return {
@@ -1836,7 +1778,6 @@ export function useThreadListActions(): {
     markThreadsUnread: useStableCallback(markThreadsUnread),
     archiveThreads: useStableCallback(archiveThreads),
     confirmDeleteThreads: useStableCallback(confirmDeleteThreads),
-    fileThreadInWorkspace,
   };
 }
 

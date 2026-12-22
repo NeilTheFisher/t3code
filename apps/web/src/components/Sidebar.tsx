@@ -80,7 +80,6 @@ import { resolveListedAncestorThreadRef } from "@t3tools/client-runtime/state/th
 
 import { ArrowUpLeftIcon, ChevronDownIcon, PlusIcon } from "lucide-react";
 import {
-  Fragment,
   memo,
   useEffect,
   useLayoutEffect,
@@ -192,7 +191,6 @@ import type { SidebarThreadSummary } from "../types";
 import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
 import { cn } from "~/lib/utils";
 import {
-  buildBulkMoveToWorkspaceMenuItem,
   buildDraftActionMenuItems,
   buildGroupMenuItems,
   buildSidebarThreadMenuItems,
@@ -204,6 +202,7 @@ import {
 import { closeThreadPopout, isThreadPoppedOut, threadPopoutsSupported } from "../threadPopoutStore";
 import { popOutThread } from "../threadPopoutActions";
 import {
+  resolveThreadLastVisitedAt,
   applySidebarThreadDrop,
   groupSidebarThreadsByProject,
   sidebarFolderExpansionKeys,
@@ -232,7 +231,6 @@ import {
   type SidebarListItem,
   type SidebarSection,
 } from "./Sidebar.logic";
-import { isSidebarHiddenThread } from "./Sidebar.logic";
 import {
   createSidebarCollisionDetection,
   createSidebarSortingStrategy,
@@ -276,22 +274,12 @@ import { onNavigationBlocked } from "../lib/navigationBlockers";
 import { restoreFocusOnThreadReenter } from "../lib/terminalFocus";
 import { SidebarThreadHeader } from "./sidebar/SidebarThreadHeader";
 import { SidebarProjectScopeMenu } from "./sidebar/SidebarProjectScopeMenu";
-import { ThreadWorkspaceStrip } from "./sidebar/ThreadWorkspaceStrip";
 import {
-  countThreadWorkspaceAttention,
-  filterThreadsByWorkspace,
-  orderThreadWorkspaceSearch,
-  resolveAssignedWorkspaceId,
-  threadNeedsWorkspaceAttention,
-  threadWorkspaceSettledCount,
-  UNSORTED_WORKSPACE_SELECTION,
-  type ThreadWorkspaceFilter,
-} from "./sidebar/threadWorkspaces";
-import {
-  createSidebarListScrollGuard,
-  type SidebarListScrollGuard,
-} from "./sidebar/sidebarListScrollGuard";
-import { useThreadWorkspaces } from "../hooks/useThreadWorkspaces";
+  type ProfileBadge,
+  resolveProfileBadges,
+  SidebarProfileBar,
+} from "./sidebar/SidebarProfileBar";
+import { useSidebarProfilesStore } from "../sidebarProfilesStore";
 import {
   composerDraftHasUserContent,
   DraftId,
@@ -461,7 +449,6 @@ interface SidebarThreadPartitionInput {
   readonly workingShelfEnabled: boolean;
   /** Boring mode: folders list active threads by the user's latest message. */
   readonly sortActiveBySend: boolean;
-  readonly workspaceFilter: ThreadWorkspaceFilter | null;
   // Snooze wakes and the Working shelf's exit grace depend on the clock, so the
   // precise snooze-wake tick and the inbox tracker's expiry version are inputs:
   // a new key repartitions without waking the root on every wall-clock minute.
@@ -558,7 +545,6 @@ function useSidebarThreads(input: {
   readonly folderGroups: readonly SidebarProjectSnapshot[] | null;
   // Keeps folders with no active threads, so a project the user filtered to or pinned can start one.
   readonly keepEmptyFolders: (group: SidebarProjectSnapshot) => boolean;
-  readonly workspaceFilter: ThreadWorkspaceFilter | null;
 }) {
   const {
     projectScopeKey,
@@ -572,7 +558,6 @@ function useSidebarThreads(input: {
     departingThreadKey,
     folderGroups,
     keepEmptyFolders: keepEmpty,
-    workspaceFilter,
   } = input;
   const shelfRouteThreadKey = routeRowThreadKey === departingThreadKey ? null : routeRowThreadKey;
   // Folders already separate the work, so boring mode has no Working shelf.
@@ -624,7 +609,6 @@ function useSidebarThreads(input: {
     optimisticDrop,
     workingShelfEnabled,
     sortActiveBySend: folderGroups !== null,
-    workspaceFilter,
     clockKey: `${snoozeWakeClock}:${inboxReturnsVersion}`,
   });
 
@@ -656,13 +640,13 @@ function useSidebarThreads(input: {
     olderSettledShelf,
     shelves.listedSettledThreads,
   );
-  const { renderedSettledThreads, visibleSnoozedThreads, visibleWorkingThreads } = shelves;
-  const settledCount = threadWorkspaceSettledCount({
-    heldCount: settledThreads.length,
-    unloadedCount: olderSettledShelf.unloadedCount(partition.visibleThreads),
-    filter: workspaceFilter,
-  });
-  const hiddenSettledCount = Math.max(0, settledCount - shelves.visibleSettledThreads.length);
+  const {
+    settledCount,
+    hiddenSettledCount,
+    renderedSettledThreads,
+    visibleSnoozedThreads,
+    visibleWorkingThreads,
+  } = shelves;
   const projectFolders =
     folderGroups === null
       ? null
@@ -836,7 +820,7 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     connectedEnvironmentIds: input.connectedEnvironmentIds,
   });
   return {
-    pinnedThreads: filterThreadsByWorkspace(
+    pinnedThreads:
       optimisticDrop?.section !== "pinned" || optimisticDrop.order === null
         ? partition.pinnedThreads
         : orderItemsByPreferredIds({
@@ -844,10 +828,8 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
             preferredIds: optimisticDrop.order,
             getId: threadShellKey,
           }),
-      input.workspaceFilter,
-    ),
     draggableThreadKeys,
-    activeThreads: filterThreadsByWorkspace(
+    activeThreads:
       optimisticDrop?.section !== "active" || optimisticDrop.order === null
         ? partition.activeThreads
         : orderItemsByPreferredIds({
@@ -855,13 +837,11 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
             preferredIds: optimisticDrop.order,
             getId: threadShellKey,
           }),
-      input.workspaceFilter,
-    ),
-    workingThreads: filterThreadsByWorkspace(partition.workingThreads, input.workspaceFilter),
-    snoozedThreads: filterThreadsByWorkspace(partition.snoozedThreads, input.workspaceFilter),
-    settledThreads: filterThreadsByWorkspace(partition.settledThreads, input.workspaceFilter),
-    searchableThreads: partition.searchableThreads,
+    workingThreads: partition.workingThreads,
+    snoozedThreads: partition.snoozedThreads,
+    settledThreads: partition.settledThreads,
     visibleThreads: partition.visibleThreads,
+    searchableThreads: partition.searchableThreads,
     snoozeNow: preciseNow,
     inboxReturnAt: inboxObservation.returnedAt,
   };
@@ -1041,6 +1021,10 @@ function readRouteThreadKey(router: AnyRouter): string | null {
   return ref === null ? null : scopedThreadKey(ref);
 }
 
+// An empty profile scopes the sidebar to no projects, unlike an empty scope, which means all.
+const NO_PROJECT_KEYS: ReadonlySet<string> = new Set();
+const EMPTY_PROFILE_BADGES: ReadonlyMap<string | null, ProfileBadge> = new Map();
+
 export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReveal }) {
   const gt = useGT();
   const messages = useMessages();
@@ -1161,6 +1145,11 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const environmentMachineById = useEnvironmentMachines();
   const projectGroupsRef = useRef(projectGroups);
   const persistedProjectScopeKeys = useUiStateStore((store) => store.sidebarProjectScopeKeys);
+  const activeProfile = useSidebarProfilesStore(
+    (store) => store.profiles.find((profile) => profile.id === store.activeProfileId) ?? null,
+  );
+  const sidebarProfiles = useSidebarProfilesStore((store) => store.profiles);
+  const threadLastVisitedAtById = useUiStateStore((store) => store.threadLastVisitedAtById);
   const setPersistedProjectScopeKeys = useUiStateStore((store) => store.setSidebarProjectScopeKeys);
   const allProjectSnapshotsReady = useAllEnvironmentProjectSnapshotsReady();
   const allProjectConfigsReady = useAtomValue(environmentProjects.projectConfigsReadyAtom);
@@ -1241,10 +1230,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
 
   // A selection made under one scope can hold threads the next scope hides.
   // The viewport outlives the scope and does not anchor, so a new list starts at the top.
-  const setProjectScopeKeys = useStableCallback((keys: readonly string[]) => {
+  const applyProjectScopeKeys = useStableCallback((keys: readonly string[]) => {
     clearSelection();
     setPersistedProjectScopeKeys(keys);
     scrollSidebarToTop(sidebarContentRef.current);
+  });
+  const setProjectScopeKeys = useStableCallback((keys: readonly string[]) => {
+    applyProjectScopeKeys(keys);
+    // The active profile follows scope changes made from the project menu. Picking
+    // "All projects" leaves the profile instead of emptying it.
+    const profiles = useSidebarProfilesStore.getState();
+    if (profiles.activeProfileId !== null) {
+      if (keys.length === 0) profiles.setActiveProfileId(null);
+      else profiles.updateProfile(profiles.activeProfileId, { projectKeys: keys });
+    }
   });
   // A scope whose project is gone reads as all projects once every snapshot has
   // loaded. The stored keys are left alone, so the scope returns with its project.
@@ -1353,6 +1352,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (!revealWidensScope) return;
     clearSelection();
     setPersistedProjectScopeKeys([]);
+    // Opening a thread outside the profile widens to all projects, so the profile is left too.
+    useSidebarProfilesStore.getState().setActiveProfileId(null);
   }, [clearSelection, revealWidensScope, setPersistedProjectScopeKeys]);
   const revealActiveRow = useActiveRowReveal(routeReveal, routeRevealKey, routeKeyInPlace);
   const [departingThreadKey, setDepartingThreadKey] = useState<string | null>(null);
@@ -1366,7 +1367,13 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const rowLayout = resolveSidebarRowLayout(storedRowLayout);
   const scopedProjectGroups = revealWidensScope ? [] : chosenProjectGroups;
   const scopedProjectRefs = scopedProjectGroups.flatMap((project) => project.memberProjectRefs);
-  const scopedProjectKeys = revealWidensScope ? null : chosenScopeProjectKeys;
+  const emptyProfileActive =
+    activeProfile !== null && activeProfile.projectKeys.length === 0 && !revealWidensScope;
+  const scopedProjectKeys = emptyProfileActive
+    ? NO_PROJECT_KEYS
+    : revealWidensScope
+      ? null
+      : chosenScopeProjectKeys;
   const searchEnvironmentLabels =
     environmentLabelById.size > 1
       ? Object.fromEntries(
@@ -1481,18 +1488,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     },
   );
 
-  const threadWorkspaces = useThreadWorkspaces();
-  const workspaceFilter = threadWorkspaces.filter;
-  const [dragOverWorkspaceId, setDragOverWorkspaceId] = useState<string | null>(null);
-  const [dragBelowThreadList, setDragBelowThreadList] = useState(false);
-  const listScrollGuardRef = useRef<SidebarListScrollGuard | null>(null);
-  const listScrollGuard = (): SidebarListScrollGuard => {
-    const existing = listScrollGuardRef.current;
-    if (existing !== null) return existing;
-    const guard = createSidebarListScrollGuard(() => threadListRef.current);
-    listScrollGuardRef.current = guard;
-    return guard;
-  };
   const {
     pinnedThreads,
     draggableThreadKeys,
@@ -1536,19 +1531,22 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     serverConfigs,
     connectedEnvironmentIds,
     optimisticDrop,
-    workspaceFilter,
     threads: listedThreads,
     delegatedUnderParent,
     routeRowThreadKey,
     departingThreadKey,
     folderGroups: boringSidebarEnabled
-      ? scopedProjectGroups.length === 0
-        ? // An archived project keeps a folder for its active threads, below the rest.
-          [...scopeGroups, ...projectGroups.filter((project) => project.archived)]
-        : scopedProjectGroups
+      ? emptyProfileActive
+        ? []
+        : scopedProjectGroups.length === 0
+          ? // An archived project keeps a folder for its active threads, below the rest.
+            [...scopeGroups, ...projectGroups.filter((project) => project.archived)]
+          : scopedProjectGroups
       : null,
+    // A profile lists only projects with threads to show, like "All projects" does.
     keepEmptyFolders: (group) =>
-      scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
+      (activeProfile === null && scopedProjectGroups.length > 0) ||
+      (group.pinned && !group.archived),
   });
 
   const setThreadGroups = useSetThreadGroups();
@@ -1575,12 +1573,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     outline.section === "pinned"
       ? (pinnedThreadsByGroup.get(outline.group.id) ?? EMPTY_THREADS)
       : outline.members;
-  const workspaceAttention = countThreadWorkspaceAttention(
-    threads.filter((thread) => thread.archivedAt === null && !isSidebarHiddenThread(thread)),
-    workspaceFilter,
-    threadNeedsWorkspaceAttention,
-  );
-
   // Ranked across environments as the palette ranks them, so one
   // environment's list does not sit above another's better matches; rows
   // lock in place once multi-environment responses settle or the user navigates.
@@ -1646,10 +1638,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       // Keep the unvirtualized sidebar search list bounded when a query matches a large project name.
       titleLimit: 50,
     });
-  const { results: threadSearchResults, otherWorkspacesStartIndex } = orderThreadWorkspaceSearch(
-    [...threadTitleResults, ...threadContentResults],
-    workspaceFilter,
-  );
+  const threadSearchResults = [...threadTitleResults, ...threadContentResults];
   // Only rows listed for their messages show one, and open find on it.
   const threadSearchMatchByKey = new Map(
     threadContentResults.flatMap((thread) => {
@@ -2103,16 +2092,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     projectFolders !== null ||
     dragState?.contextDrag === true ||
     dragState?.activeSection === "working";
-  const dragTargetSection =
-    isContextDrag || dragBelowThreadList ? null : (dragState?.targetSection ?? null);
+  const dragTargetSection = isContextDrag ? null : (dragState?.targetSection ?? null);
   const finishThreadDrag = (started: boolean) => {
     dragSensorRef.current = null;
     contextDragKeyRef.current = null;
     const scroll = dragScrollRef.current;
     dragScrollRef.current = null;
-    setDragOverWorkspaceId(null);
-    setDragBelowThreadList(false);
-    listScrollGuard().stop();
     endThreadContextDrag();
     showFolderMoveTarget(null);
     if (started) {
@@ -2184,9 +2169,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     row?.setAttribute("data-thread-move-over", "");
     folderMoveRowRef.current = row;
   };
-  /** Everything below the visible list is drop-target territory, never a scroll zone. */
-  const pointerBelowThreadList = (point: { x: number; y: number }): boolean =>
-    listScrollGuard().isBelowList(point);
   const pointerOutsideThreadList = (point: { x: number; y: number }) => {
     // Search results replace the thread list, so only one of them is mounted.
     const bounds = (threadListRef.current ?? searchResultsListRef.current)?.getBoundingClientRect();
@@ -2200,37 +2182,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     if (scroll.viewport.scrollTop !== scroll.top) scroll.viewport.scrollTop = scroll.top;
   };
 
-  const workspaceIdAtPoint = (clientX: number, clientY: number): string | null => {
-    if (!threadWorkspaces.enabled) return null;
-    const element = document
-      .elementFromPoint(clientX, clientY)
-      ?.closest<HTMLElement>("[data-workspace-id]");
-    return element?.dataset.workspaceId ?? null;
-  };
-  /** Unsorted is a strip slot, so dropping there clears the assignment instead of writing one. */
-  const dropTargetWorkspaceId = (slotId: string): string | null =>
-    slotId === UNSORTED_WORKSPACE_SELECTION ? null : slotId;
   const moveThreadContextDrag = (point: { x: number; y: number }) => {
-    const belowList = pointerBelowThreadList(point);
-    setDragBelowThreadList((current) => (current === belowList ? current : belowList));
-    if (belowList) listScrollGuard().start();
-    else listScrollGuard().stop();
-    if (belowList) {
-      // The footer is a workspace drop zone, not a list section. Freezing the
-      // target and the scroll offset keeps the rows and the pinned section
-      // exactly where the drag started.
-      setDragOverWorkspaceId(workspaceIdAtPoint(point.x, point.y));
-      setDragState((current) =>
-        current === null || current.targetSection === null
-          ? current
-          : { ...current, targetSection: null },
-      );
-      const threads = contextDragThreads();
-      const title =
-        threadByKeyRef.current.get(contextDragKeyRef.current ?? "")?.title.trim() || "Thread";
-      moveThreadContextDragGhost(point, { title, count: threads.length });
-      return true;
-    }
     // Search results cannot reorder, so their context preview starts inside the list.
     const contextDrag = searchResultsListRef.current !== null || pointerOutsideThreadList(point);
     const scroll = dragScrollRef.current;
@@ -2272,22 +2224,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     return true;
   };
   const dropThreadContextDrag = (point: { x: number; y: number }) => {
-    const belowList = pointerBelowThreadList(point);
-    setDragBelowThreadList(false);
-    listScrollGuard().stop();
-    if (belowList) {
-      setDragOverWorkspaceId(null);
-      const workspaceId = workspaceIdAtPoint(point.x, point.y);
-      if (workspaceId !== null) {
-        threadWorkspaces.assignThreads(
-          contextDragThreads().map(scopedThreadKey),
-          dropTargetWorkspaceId(workspaceId),
-        );
-      }
-      // Consume the release: below the list is workspace territory, so it must
-      // neither reorder the list nor attach chat context.
-      return true;
-    }
     const folderMove = resolveFolderMove(point);
     if (folderMove) {
       const { thread, projectId } = folderMove;
@@ -2701,86 +2637,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     previousShelfLayoutKeyRef.current = shelfLayoutKey;
     listMotionRef.current?.update(listMotionPass.animate && shelvesUnchanged);
   }, [listMotionPass, shelfLayoutKey]);
-  // Workspace icons sit outside the sortable list, so a drop on one is found by hit-testing the
-  // pointer rather than by an `over` id dnd-kit knows about.
-  const pointAtPointer = (event: DragOverEvent | DragEndEvent): { x: number; y: number } | null => {
-    const activator = event.activatorEvent;
-    if (!("clientX" in activator) || typeof activator.clientX !== "number") return null;
-    const clientY =
-      "clientY" in activator && typeof activator.clientY === "number" ? activator.clientY : null;
-    if (clientY === null) return null;
-    return { x: activator.clientX + event.delta.x, y: clientY + event.delta.y };
-  };
-  const workspaceIdAtPointer = (event: DragOverEvent | DragEndEvent): string | null => {
-    const point = pointAtPointer(event);
-    return point === null ? null : workspaceIdAtPoint(point.x, point.y);
-  };
-  /**
-   * Search results render outside the sortable list, so their rows cannot be dnd-kit
-   * drags. They use the sidebar's pointer sensor directly and file the thread
-   * through the same workspace hit-test the list drop uses.
-   */
-  const startSearchRowDrag = useStableCallback(
-    (event: PointerEvent, threadKey: string, threadTitle: string) => {
-      if (!event.isPrimary || event.button !== 0 || dragSensorRef.current !== null) return;
-      contextDragKeyRef.current = threadKey;
-      const selection = useThreadSelectionStore.getState().selectedThreadKeys;
-      const count = selection.has(threadKey) ? Math.max(selection.size, 1) : 1;
-      const title = threadTitle.trim() || "Thread";
-      dragSensorRef.current = new SidebarPointerSensor({
-        active: threadKey,
-        event,
-        options: {
-          distance: SIDEBAR_DRAG_DISTANCE,
-          onAttach: attachDragSensor,
-          onFinish: (started) => {
-            setDragOverWorkspaceId(null);
-            finishThreadDrag(started);
-          },
-          onMove: (point) => {
-            setDragOverWorkspaceId(workspaceIdAtPoint(point.x, point.y));
-            moveThreadContextDragGhost(point, { title, count });
-            return true;
-          },
-          onDrop: (point) => {
-            const workspaceId = workspaceIdAtPoint(point.x, point.y);
-            setDragOverWorkspaceId(null);
-            if (workspaceId !== null) {
-              threadWorkspaces.assignThreads(
-                contextDragThreads().map(scopedThreadKey),
-                dropTargetWorkspaceId(workspaceId),
-              );
-            }
-            return true;
-          },
-        },
-        onPending: () => {},
-        onStart: () => {},
-        onMove: () => {},
-        onEnd: () => {},
-        onCancel: () => {},
-        onAbort: () => {},
-      });
-    },
-  );
   const handleThreadDragOver = (event: DragOverEvent) => {
-    const point = pointAtPointer(event);
-    if (point !== null && pointerBelowThreadList(point)) {
-      // The footer is workspace territory: keep the list's target and offset
-      // frozen so no section expands under the pointer.
-      listScrollGuard().start();
-      setDragOverWorkspaceId(workspaceIdAtPoint(point.x, point.y));
-      setDragState((current) =>
-        current === null ||
-        current.activeKey !== String(event.active.id) ||
-        current.targetSection === null
-          ? current
-          : { ...current, targetSection: null },
-      );
-      return;
-    }
-    listScrollGuard().stop();
-    setDragOverWorkspaceId(workspaceIdAtPointer(event));
     const target = event.over
       ? resolveSidebarDropTarget(sidebarListItems, String(event.active.id), String(event.over.id))
       : null;
@@ -2913,36 +2770,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           items: sidebarListItems,
           activationY: dragActivationY ?? null,
         });
-  // A row shows its workspace only in the unfiltered list; the strip's filter
-  // already scopes the rest, and repeating it there would be noise.
-  const threadWorkspaceByKey = new Map<string, { readonly name: string; readonly tint: string }>();
-  if (threadWorkspaces.activeWorkspaceId === null) {
-    const workspaceById = new Map(threadWorkspaces.workspaces.map((entry) => [entry.id, entry]));
-    for (const [workspaceKey, workspaceId] of Object.entries(threadWorkspaces.assignments)) {
-      const workspace = workspaceById.get(workspaceId);
-      if (workspace !== undefined) {
-        threadWorkspaceByKey.set(workspaceKey, { name: workspace.name, tint: workspace.tint });
-      }
-    }
-  }
   const handleThreadDragEnd = (event: DragEndEvent) => {
-    const point = pointAtPointer(event);
-    const belowList = point !== null && pointerBelowThreadList(point);
-    const droppedWorkspaceId = point === null ? null : workspaceIdAtPoint(point.x, point.y);
-    setDragOverWorkspaceId(null);
-    setDragBelowThreadList(false);
-    listScrollGuard().stop();
-    if (droppedWorkspaceId !== null) {
-      const activeKey = String(event.active.id);
-      const selection = useThreadSelectionStore.getState().selectedThreadKeys;
-      const threadKeys =
-        selection.has(activeKey) && selection.size > 1 ? [...selection] : [activeKey];
-      threadWorkspaces.assignThreads(threadKeys, dropTargetWorkspaceId(droppedWorkspaceId));
-      return;
-    }
-    // Below the list but not on an icon: consume the drop so releasing there
-    // neither reorders the list nor attaches chat context.
-    if (belowList) return;
     if (projectFolders !== null) return;
     // dnd-kit publishes `over` in an effect, one commit behind the measured collisions.
     const overId = event.collisions?.[0]?.id ?? event.over?.id;
@@ -3261,20 +3089,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         messages,
       );
       const groups = joinableGroups(selectedThreads);
-      const bulkWorkspaceMenu = (() => {
-        if (!threadWorkspaces.enabled) return null;
-        return buildBulkMoveToWorkspaceMenuItem({
-          workspaces: threadWorkspaces.workspaces,
-          selectedCount: selectedThreads.length,
-          assignedWorkspaceIds: selectedThreads.map((thread) =>
-            resolveAssignedWorkspaceId(
-              threadWorkspaces.assignments,
-              scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
-              threadWorkspaces.workspaces,
-            ),
-          ),
-        });
-      })();
 
       const clicked = await settlePromise(() =>
         api.contextMenu.show(
@@ -3312,7 +3126,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 label: gt`Settle (${{ count: settlingThreads.length }})`,
                 disabled: settlingThreads.length === 0 || !canOperateThreads(settlingThreads, true),
               },
-              ...(bulkWorkspaceMenu ? [bulkWorkspaceMenu] : []),
               ...(markUnreadThreads.length > 0
                 ? [
                     {
@@ -3377,12 +3190,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         !checkThreadOperations(actionTargets, isThreadTriageAction(clicked.value), messages)
       )
         return;
-      if (clicked.value?.startsWith("move-to-workspace:")) {
-        const targetId = clicked.value.slice("move-to-workspace:".length);
-        threadWorkspaces.assignThreads(threadKeys, targetId === "none" ? null : targetId);
-        clearSelection();
-        return;
-      }
       // Read again: a group can be renamed or removed while the menu is open.
       const joined = joinableGroups(selectedThreads)?.find(
         (g) => clicked.value === `group:${g.id}`,
@@ -3643,21 +3450,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 ...(threadKey === routeThreadKey
                   ? { shortcutLabel: (command) => shortcutLabelForCommand(keybindings, command) }
                   : {}),
-                workspaceMenu: (() => {
-                  const workspaces = threadWorkspaces;
-                  if (!workspaces.enabled) return null;
-                  return {
-                    workspaces: workspaces.workspaces.map((workspace) => ({
-                      id: workspace.id,
-                      name: workspace.name,
-                    })),
-                    assignedWorkspaceId: resolveAssignedWorkspaceId(
-                      workspaces.assignments,
-                      threadKey,
-                      workspaces.workspaces,
-                    ),
-                  };
-                })(),
                 supports: {
                   settlement: configLoaded,
                   snooze: configLoaded,
@@ -3680,11 +3472,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           !checkThreadOperations([thread], isThreadTriageAction(clicked.value), messages)
         )
           return;
-        if (clicked.value?.startsWith("move-to-workspace:")) {
-          const targetId = clicked.value.slice("move-to-workspace:".length);
-          threadWorkspaces.assignThreads([threadKey], targetId === "none" ? null : targetId);
-          return;
-        }
         if (clicked.value?.startsWith("snooze:")) {
           const preset =
             clicked.value === "snooze:custom"
@@ -4151,68 +3938,52 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                     );
                     const isHighlighted = activeSearchResultIndex === index;
                     return (
-                      <Fragment key={threadKey}>
-                        {index === otherWorkspacesStartIndex ? (
-                          <li
-                            aria-hidden="true"
-                            className="flex items-center gap-2 px-2 pt-3 pb-1"
-                            role="presentation"
-                          >
-                            <span className="text-2xs font-medium text-sidebar-muted-foreground">
-                              Other workspaces
-                            </span>
-                            <span className="h-px flex-1 bg-sidebar-border" />
-                          </li>
-                        ) : null}
-                        <SidebarSearchResultRow
-                          isSettled={settledThreadKeys.has(threadKey)}
-                          thread={thread}
-                          project={
-                            projectByKey.get(`${thread.environmentId}:${thread.projectId}`) ?? null
-                          }
-                          projectIconFallbacks={projectIconFallbacksByKey.get(
+                      <SidebarSearchResultRow
+                        isSettled={settledThreadKeys.has(threadKey)}
+                        key={threadKey}
+                        thread={thread}
+                        project={
+                          projectByKey.get(`${thread.environmentId}:${thread.projectId}`) ?? null
+                        }
+                        projectIconFallbacks={projectIconFallbacksByKey.get(
+                          `${thread.environmentId}:${thread.projectId}`,
+                        )}
+                        projectDisplayName={
+                          projectDisplayNameByKey.get(
                             `${thread.environmentId}:${thread.projectId}`,
-                          )}
-                          projectDisplayName={
-                            projectDisplayNameByKey.get(
-                              `${thread.environmentId}:${thread.projectId}`,
-                            ) ?? null
-                          }
-                          environmentLabel={environmentLabelById.get(thread.environmentId) ?? null}
-                          environmentMachine={
-                            environmentMachineById.get(thread.environmentId) ?? "server"
-                          }
-                          providerEntryByInstanceId={
-                            providerEntriesByEnvironment.get(thread.environmentId) ??
-                            EMPTY_PROVIDER_ENTRIES
-                          }
-                          isHighlighted={isHighlighted}
-                          isKeyboardHighlighted={isHighlighted && isKeyboardSearchHighlight}
-                          scrollIntoView={isHighlighted && scrollActiveSearchResult}
-                          isRouteActive={routeRowThreadKey === threadKey}
-                          resultId={threadSearchResultId(index)}
-                          searchMatch={
-                            threadSearchMatchByKey.get(
-                              threadSearchMatchKey({
-                                environmentId: thread.environmentId,
-                                threadId: thread.id,
-                              }),
-                            ) ?? null
-                          }
-                          searchQuery={threadSearchQuery}
-                          searchMatchQuery={threadSearch.query}
-                          onDragStart={(event) =>
-                            startSearchRowDrag(event, threadKey, thread.title)
-                          }
-                          onHighlight={() => {
-                            if (activeSearchResultIndex === index) return;
-                            highlightSearchResult(index, false);
-                          }}
-                          onSelect={() => selectThreadSearchResult(thread)}
-                          onContextMenu={handleSearchResultContextMenu}
-                          onFileDropThreads={handleFileDrop}
-                        />
-                      </Fragment>
+                          ) ?? null
+                        }
+                        environmentLabel={environmentLabelById.get(thread.environmentId) ?? null}
+                        environmentMachine={
+                          environmentMachineById.get(thread.environmentId) ?? "server"
+                        }
+                        providerEntryByInstanceId={
+                          providerEntriesByEnvironment.get(thread.environmentId) ??
+                          EMPTY_PROVIDER_ENTRIES
+                        }
+                        isHighlighted={isHighlighted}
+                        isKeyboardHighlighted={isHighlighted && isKeyboardSearchHighlight}
+                        scrollIntoView={isHighlighted && scrollActiveSearchResult}
+                        isRouteActive={routeRowThreadKey === threadKey}
+                        resultId={threadSearchResultId(index)}
+                        searchMatch={
+                          threadSearchMatchByKey.get(
+                            threadSearchMatchKey({
+                              environmentId: thread.environmentId,
+                              threadId: thread.id,
+                            }),
+                          ) ?? null
+                        }
+                        searchQuery={threadSearchQuery}
+                        searchMatchQuery={threadSearch.query}
+                        onHighlight={() => {
+                          if (activeSearchResultIndex === index) return;
+                          highlightSearchResult(index, false);
+                        }}
+                        onSelect={() => selectThreadSearchResult(thread)}
+                        onContextMenu={handleSearchResultContextMenu}
+                        onFileDropThreads={handleFileDrop}
+                      />
                     );
                   })}
                 </ul>
@@ -4233,7 +4004,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           {/* A scope can hide every active thread; say so even when its project still has settled ones. */}
           {showEmptyState ? (
             <div className="flex flex-col items-center gap-2 px-2 py-6 text-center text-xs text-muted-foreground/60">
-              {projects.length === 0 ? (
+              {emptyProfileActive && projects.length > 0 ? (
+                <>
+                  <span>{gt`No projects in ${{ profile: activeProfile.name }} yet`}</span>
+                  <span>
+                    <T>Right-click its icon below to add some</T>
+                  </span>
+                </>
+              ) : projects.length === 0 ? (
                 <>
                   <span>
                     <T>No projects yet</T>
@@ -4271,48 +4049,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               )}
             </div>
           ) : null}
-          {/* A workspace view can be emptied by the project scope, which is invisible otherwise. */}
-          {!isSearchingThreads &&
-          workspaceFilter !== null &&
-          workspaceFilter.activeWorkspaceId !== null &&
-          sidebarListItems.length === 0 ? (
-            <div className="flex flex-col items-center gap-2 px-2 py-6 text-center text-xs text-muted-foreground/60">
-              <span>
-                {workspaceFilter.activeWorkspaceId === "unsorted"
-                  ? "No unfiled threads"
-                  : `No threads in ${
-                      threadWorkspaces.workspaces.find(
-                        (workspace) => workspace.id === workspaceFilter.activeWorkspaceId,
-                      )?.name ?? "this workspace"
-                    }`}
-              </span>
-              {scopedProjectGroups.length > 0 ? (
-                <span>This project filter hides the rest.</span>
-              ) : null}
-              <div className="flex flex-wrap items-center justify-center gap-2">
-                {scopedProjectGroups.length > 0 ? (
-                  <button
-                    type="button"
-                    onClick={() => setProjectScopeKeys([])}
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-sidebar-border px-2.5 py-1 text-2xs font-medium text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
-                  >
-                    Show all projects
-                  </button>
-                ) : null}
-                <button
-                  type="button"
-                  onClick={() => threadWorkspaces.setActiveWorkspaceId(null)}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-sidebar-border px-2.5 py-1 text-2xs font-medium text-sidebar-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-sidebar-foreground"
-                >
-                  Show all workspaces
-                </button>
-              </div>
-            </div>
-          ) : null}
           {showThreadList ? (
             <DndContext
               sensors={dndSensors}
-              autoScroll={isContextDrag || dragBelowThreadList ? false : SIDEBAR_AUTO_SCROLL}
+              autoScroll={isContextDrag ? false : SIDEBAR_AUTO_SCROLL}
               collisionDetection={dndCollisionDetection}
               modifiers={dndModifiers}
               onDragStart={handleThreadDragStart}
@@ -4807,27 +4547,30 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           ) : null}
         </SidebarGroup>
       </SidebarContent>
-      <SidebarChromeFooter
-        isElectron={isElectron}
-        workspacesSlot={
-          threadWorkspaces.enabled ? (
-            <ThreadWorkspaceStrip
-              activeWorkspaceId={threadWorkspaces.activeWorkspaceId}
-              attentionByWorkspace={workspaceAttention.byWorkspace}
-              attentionTotal={workspaceAttention.total}
-              attentionUnsorted={workspaceAttention.unsorted}
-              dragOverWorkspaceId={dragOverWorkspaceId}
-              onCreate={() => threadWorkspaces.createWorkspace("Workspace")}
-              onDelete={(workspaceId) => threadWorkspaces.deleteWorkspace(workspaceId)}
-              onSelect={(workspaceId) => threadWorkspaces.setActiveWorkspaceId(workspaceId)}
-              onUpdate={(workspaceId, patch) =>
-                threadWorkspaces.updateWorkspace(workspaceId, patch)
-              }
-              workspaces={threadWorkspaces.workspaces}
-            />
-          ) : null
-        }
-      />
+      {projectGroups.length > 0 ? (
+        <SidebarProfileBar
+          scopeGroups={scopeGroups}
+          badges={
+            sidebarProfiles.length === 0
+              ? EMPTY_PROFILE_BADGES
+              : resolveProfileBadges({
+                  profiles: sidebarProfiles,
+                  projectGroups,
+                  threads,
+                  // Subagent threads report through their parent row.
+                  isListed: (thread) => !delegatedUnderParent.has(threadShellKey(thread)),
+                  lastVisitedAt: (thread) =>
+                    resolveThreadLastVisitedAt(
+                      thread.lastVisitedAt,
+                      threadLastVisitedAtById[threadShellKey(thread)],
+                    ),
+                })
+          }
+          projectScopeKeys={projectScopeKeys}
+          onSetProjectScopeKeys={applyProjectScopeKeys}
+        />
+      ) : null}
+      <SidebarChromeFooter isElectron={isElectron} />
     </SidebarFolderDrop>
   );
 }

@@ -102,6 +102,9 @@ includes:
 - Attention and status improvements including background-task waiting state, middle-click a thread
   row to mark it unread, retention of important and recent threads, dismissible errors, and reliable
   settling of inactive threads.
+- Browser-style sidebar profiles: named, colored project sets switched from the sidebar footer, with
+  rolled-up thread status on each profile, double-click or right-click editing, and horizontal swipe
+  switching on trackpads.
 
 These capability groups are rebase invariants, not an exhaustive changelog. See
 [AGENTS.md](./AGENTS.md#fork-rebase-invariants) for the checks required after updating from

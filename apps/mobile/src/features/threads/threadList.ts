@@ -712,8 +712,6 @@ export function buildThreadListItems(input: {
   readonly unloadedSettledCount?: number;
   /** Groups toggled away from how their section starts (see threadGroupCollapseKey). */
   readonly toggledGroupKeys?: ReadonlySet<string>;
-  /** Null shows every workspace; otherwise only threads filed into the selected one. */
-  readonly workspaceFilter?: ((thread: EnvironmentThreadShell) => boolean) | null;
 }): ThreadListLayout {
   const now = input.now;
   const pending =
@@ -733,8 +731,7 @@ export function buildThreadListItems(input: {
   const projectFolders = input.projectFolders ?? null;
   const workingShelfEnabled = input.workingShelfEnabled === true && projectFolders === null;
   const partition = partitionThreadList({
-    threads:
-      input.workspaceFilter == null ? input.threads : input.threads.filter(input.workspaceFilter),
+    threads: input.threads,
     now,
     environmentId: input.environmentId,
     scopedProjectKeys,

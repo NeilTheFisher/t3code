@@ -339,16 +339,12 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
 });
 
 export const SidebarChromeFooter = memo(function SidebarChromeFooter({
-  workspacesSlot,
   isElectron,
 }: {
-  /** The workspaces strip renders above the footer's own content when the beta is on. */
-  workspacesSlot?: ReactNode;
   isElectron: boolean;
 }) {
   return (
     <SidebarFooter className="@container">
-      {workspacesSlot}
       {/* Half the footer's gap: the icon buttons below already have space above their icons. */}
       <div className="-mb-1 flex flex-col gap-2 empty:hidden">
         <SidebarProviderUpdatePill />

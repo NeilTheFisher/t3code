@@ -99,7 +99,6 @@ vi.mock("./server", async () => {
   return {
     serverEnvironment: {
       configValueAtom: Atom.family((_id: string) => Atom.make(state.config)),
-      settingsValueAtom: Atom.family((_id: string) => Atom.make(null)),
     },
     environmentServerConfigsAtom: Atom.make(new Map([["secondary", state.config]])),
   };

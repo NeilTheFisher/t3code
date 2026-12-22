@@ -12,7 +12,6 @@ import type { HomeProjectSortOrder } from "./homeThreadList";
 export interface HomeListOptions {
   readonly selectedEnvironmentId: EnvironmentId | null;
   readonly selectedProjectKey: string | null;
-  readonly selectedWorkspaceId: string | null;
   readonly projectSortOrder: HomeProjectSortOrder;
 }
 
@@ -24,7 +23,6 @@ function defaultHomeListOptions(filters?: ThreadListFilters): HomeListOptions {
   return {
     selectedEnvironmentId: filters?.environmentId ?? null,
     selectedProjectKey: filters?.projectKey ?? null,
-    selectedWorkspaceId: filters?.workspaceId ?? null,
     projectSortOrder:
       DEFAULT_SIDEBAR_PROJECT_SORT_ORDER === "manual"
         ? "updated_at"
@@ -60,14 +58,12 @@ export function HomeListOptionsProvider({
     registry.set(optionsAtom, next);
     if (
       next.selectedEnvironmentId !== current.selectedEnvironmentId ||
-      next.selectedProjectKey !== current.selectedProjectKey ||
-      next.selectedWorkspaceId !== current.selectedWorkspaceId
+      next.selectedProjectKey !== current.selectedProjectKey
     ) {
       void savePreferences({
         threadListFilters: {
           environmentId: next.selectedEnvironmentId,
           projectKey: next.selectedProjectKey,
-          ...(next.selectedWorkspaceId === null ? {} : { workspaceId: next.selectedWorkspaceId }),
         },
       });
     }
@@ -76,10 +72,7 @@ export function HomeListOptionsProvider({
   return createElement(HomeListOptionsContext, { value }, children);
 }
 
-export function useHomeListOptions(
-  availableEnvironmentIds: ReadonlySet<EnvironmentId>,
-  availableWorkspaceIds: ReadonlySet<string> | null = null,
-) {
+export function useHomeListOptions(availableEnvironmentIds: ReadonlySet<EnvironmentId>) {
   const shared = useContext(HomeListOptionsContext);
   const [localOptions, setLocalOptions] = useState<HomeListOptions>(defaultHomeListOptions);
   const options = shared?.options ?? localOptions;
@@ -91,16 +84,10 @@ export function useHomeListOptions(
     availableEnvironmentIds.has(options.selectedEnvironmentId)
       ? options.selectedEnvironmentId
       : null;
-  const selectedWorkspaceId =
-    options.selectedWorkspaceId !== null &&
-    (availableWorkspaceIds === null || availableWorkspaceIds.has(options.selectedWorkspaceId))
-      ? options.selectedWorkspaceId
-      : null;
   const availableOptions =
-    selectedEnvironmentId === options.selectedEnvironmentId &&
-    selectedWorkspaceId === options.selectedWorkspaceId
+    selectedEnvironmentId === options.selectedEnvironmentId
       ? options
-      : { ...options, selectedEnvironmentId, selectedWorkspaceId };
+      : { ...options, selectedEnvironmentId };
   const resolvedOptions: ResolvedHomeListOptions = {
     ...availableOptions,
     projectGroupingMode: shared?.projectGroupingMode ?? "repository",
@@ -115,14 +102,10 @@ export function useHomeListOptions(
   const setProjectSortOrder = (value: HomeProjectSortOrder) => {
     updateOptions({ projectSortOrder: value });
   };
-  const setSelectedWorkspaceId = (value: string | null) => {
-    updateOptions({ selectedWorkspaceId: value });
-  };
   return {
     options: resolvedOptions,
     setSelectedEnvironmentId,
     setSelectedProjectKey,
-    setSelectedWorkspaceId,
     setProjectSortOrder,
   } as const;
 }
