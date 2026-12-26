@@ -2716,6 +2716,29 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "workspace-list": {
+      const count = selected.length;
+      label = done
+        ? resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Listed thread workspaces ${{ count }} time`,
+                other: part`Listed thread workspaces ${{ count }} times`,
+              },
+            )}`,
+          )
+        : resolve(
+            msg`${plural(
+              { count },
+              {
+                one: part`Tried to list thread workspaces ${{ count }} time`,
+                other: part`Tried to list thread workspaces ${{ count }} times`,
+              },
+            )}`,
+          );
+      break;
+    }
     case "speak": {
       const count = selected.length;
       label = done

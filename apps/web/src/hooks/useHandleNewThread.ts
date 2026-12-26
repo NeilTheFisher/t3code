@@ -22,6 +22,7 @@ import {
 import { hasPendingKeys } from "../components/chat/pendingKeys";
 import { newDraftId, newThreadId } from "../lib/utils";
 import { orderItemsByPreferredIds } from "../components/Sidebar.logic";
+import { fileNewThreadInWorkspace } from "./useThreadWorkspaces";
 import {
   deriveLogicalProjectKeyFromSettings,
   getProjectOrderKey,
@@ -29,7 +30,11 @@ import {
   selectProjectGroupingSettings,
   type ProjectGroupingSettings,
 } from "@t3tools/client-runtime/state/project-grouping";
-import { resolveNewThreadEnvMode, resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import {
+  resolveNewThreadEnvMode,
+  resolveProjectDefaultThreadWorkspaceId,
+  resolveProjectSettings,
+} from "@t3tools/shared/projectSettings";
 import {
   readProjects,
   readThreadShell,
@@ -105,7 +110,7 @@ export function createNewThreadHandler(router: AnyRouter) {
     return resolveThreadRouteTarget(currentRouteParams);
   };
 
-  return (
+  const startNewThread = (
     projectRef: ScopedProjectRef,
     options?: {
       branch?: string | null;
@@ -444,6 +449,53 @@ export function createNewThreadHandler(router: AnyRouter) {
       });
       return { draftId, threadId };
     })();
+  };
+
+  // Every thread-creation path funnels through this handler, so filing the
+  // thread here covers the sidebar, the command palette, and the keybindings
+  // at once instead of at each call site.
+  return async (
+    projectRef: ScopedProjectRef,
+    options?: {
+      branch?: string | null;
+      worktreePath?: string | null;
+      envMode?: DraftThreadEnvMode;
+      startFromOrigin?: boolean;
+      replace?: boolean;
+      /** Composer text for the draft, set before it shows. A draft with user text keeps it. */
+      prompt?: string;
+      /**
+       * Opens the project's draft for this thread group, which joins the group when sent. It is
+       * never the project's ordinary draft, and an ordinary call never opens or changes it.
+       */
+      group?: ThreadGroup;
+    },
+  ) => {
+    const created = await startNewThread(projectRef, options);
+    if (created !== null) {
+      const project =
+        readProjects().find(
+          (candidate) =>
+            candidate.environmentId === projectRef.environmentId &&
+            candidate.id === projectRef.projectId,
+        ) ?? null;
+      const environmentSettings =
+        appAtomRegistry.get(environmentServerConfigsAtom).get(projectRef.environmentId)?.settings ??
+        DEFAULT_SERVER_SETTINGS;
+      const projectWorkspaceId = resolveProjectDefaultThreadWorkspaceId(
+        environmentSettings,
+        projectRef.projectId,
+        project,
+      );
+      fileNewThreadInWorkspace(
+        {
+          environmentId: projectRef.environmentId,
+          threadId: created.threadId,
+        },
+        projectWorkspaceId,
+      );
+    }
+    return created;
   };
 }
 

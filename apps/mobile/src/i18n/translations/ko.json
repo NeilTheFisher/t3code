@@ -11081,6 +11081,50 @@
       }
     ]
   ],
+  "6927fa67fafa80a6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Listed thread workspaces ",
+          [
+            "count"
+          ],
+          " time"
+        ],
+        "other": [
+          "Listed thread workspaces ",
+          [
+            "count"
+          ],
+          " times"
+        ]
+      }
+    ]
+  ],
+  "7318a549241c4681": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Tried to list thread workspaces ",
+          [
+            "count"
+          ],
+          " time"
+        ],
+        "other": [
+          "Tried to list thread workspaces ",
+          [
+            "count"
+          ],
+          " times"
+        ]
+      }
+    ]
+  ],
   "06136df07db0117f": [
     [
       "count",
@@ -17668,6 +17712,9 @@
   ],
   "1abf6226cbbaa6cb": "삭제",
   "12a912f709be37d3": "보류 중인 작업을 제거할 수 없습니다.",
+  "c6db9596132cc9d3": "This connection cannot change workspace settings.",
+  "8ec57e25f8a29ee8": "This environment's settings are not loaded.",
+  "4fafe5da029041e1": "That workspace no longer exists.",
   "6a66deb361123960": "댓글 게시 중",
   "75a44bdd14d5f8f2": "댓글 달기",
   "77a81425efc4d055": "댓글 공개 범위",

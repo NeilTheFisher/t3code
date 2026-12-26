@@ -118,6 +118,7 @@ import {
 } from "../../state/thread-pr-presentation";
 import { useThreadPr } from "../../state/use-thread-pr";
 import { useSwipeRowDormant } from "../home/swipe-row-activation";
+import { useThreadWorkspaceMenu } from "../home/HomeWorkspaceContext";
 import { ThreadSwipeable } from "../home/thread-swipe-actions";
 import { buildThreadTitleRegenerationMenuItems } from "./thread-title-regeneration-menu";
 import { useCanMoveThreadWorkspace } from "./useThreadWorkspace";
@@ -397,6 +398,33 @@ const CARD_MENU_ACTIONS: UnresolvedMenuAction[] = [
     attributes: { destructive: true },
   },
 ];
+
+type ThreadWorkspaceMenu = NonNullable<ReturnType<typeof useThreadWorkspaceMenu>>;
+
+/** The row's move action; null menu means the environment has no workspaces to move to. */
+function buildWorkspaceMenuActions(menu: ThreadWorkspaceMenu | null): MenuAction[] {
+  if (menu === null) return [];
+  return [
+    {
+      id: "move-to-workspace",
+      title: "Move to workspace",
+      image: "folder",
+      subactions: [
+        {
+          id: "move-to-workspace:none",
+          title: "Unsorted",
+          image: "tray",
+          state: menu.assignedWorkspaceId === null ? ("on" as const) : ("off" as const),
+        },
+        ...menu.workspaces.map((workspace) => ({
+          id: `move-to-workspace:${workspace.id}`,
+          title: workspace.name,
+          state: menu.assignedWorkspaceId === workspace.id ? ("on" as const) : ("off" as const),
+        })),
+      ],
+    },
+  ];
+}
 
 const SLIM_MENU_ACTIONS: UnresolvedMenuAction[] = [
   {
@@ -1599,6 +1627,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
   );
   const handleMoveUp = useCallback(() => onMoveThread?.(thread, "up"), [onMoveThread, thread]);
   const handleMoveDown = useCallback(() => onMoveThread?.(thread, "down"), [onMoveThread, thread]);
+  const workspaceMenu = useThreadWorkspaceMenu(thread);
   const handleArchive = useCallback(() => onArchiveThread(thread), [onArchiveThread, thread]);
 
   const canUnsettle = variant === "slim";
@@ -1783,6 +1812,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     const groupsUnderMore = Platform.OS === "ios";
     const organizeBase: MenuAction[] = [
       ...(groupsUnderMore ? [] : groupMenuItems),
+      ...buildWorkspaceMenuActions(workspaceMenu),
       ...(canMoveWorkspace
         ? [
             {
@@ -1922,6 +1952,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
     snoozedRow,
     gt,
     m,
+    workspaceMenu,
     swipeActions.secondary,
     thread.branch,
   ]);
@@ -1992,6 +2023,11 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
         });
       }
       if (nativeEvent.event === "delete") handleDelete();
+      if (nativeEvent.event.startsWith("move-to-workspace:")) {
+        const workspaceId = nativeEvent.event.slice("move-to-workspace:".length);
+        workspaceMenu?.onFile(workspaceId === "none" ? null : workspaceId);
+        return;
+      }
       if (nativeEvent.event === "snooze:custom") {
         setCustomSnoozeOpen(true);
         return;
@@ -2021,6 +2057,7 @@ export const ThreadListRow = memo(function ThreadListRow(props: {
       onStartMultiSelect,
       thread,
       navigation,
+      workspaceMenu,
       handleArchive,
       handleDelete,
       handleRegenerateTitle,

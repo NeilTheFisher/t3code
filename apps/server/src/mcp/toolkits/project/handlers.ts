@@ -14,6 +14,7 @@ import {
   type RunId,
   type ServerProvider,
   T3_PROJECT_FILE_NAME,
+  threadWorkspaceAssignmentKey,
 } from "@t3tools/contracts";
 import type { Tool } from "effect/ai";
 import * as Effect from "effect/Effect";
@@ -41,6 +42,7 @@ import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as DateTime from "effect/DateTime";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 import {
+  resolveProjectDefaultThreadWorkspaceId,
   resolveProjectFileBackedSetting,
   resolveProjectSettings,
 } from "@t3tools/shared/projectSettings";
@@ -449,6 +451,19 @@ const launchesThread = McpToolAccess.startsThreads(
             ),
           )).projectId
         : yield* resolveProjectReference(context, input.projectId);
+      const readProject = Project.ProjectService.pipe(
+        Effect.flatMap((projects) => projects.getById(projectId)),
+        Effect.mapError(unavailable),
+        Effect.map(Option.getOrUndefined),
+      );
+      const projectDefaultWorkspaceId = yield* Effect.zipWith(
+        ServerSettings.ServerSettingsService.pipe(
+          Effect.flatMap((settings) => settings.getSettings),
+          Effect.mapError(unavailable),
+        ),
+        readProject,
+        (settings, project) => resolveProjectDefaultThreadWorkspaceId(settings, projectId, project),
+      );
       // A retry of an accepted launch replays it: it keeps the model it started
       // with and skips the checks only a new launch needs, which the project
       // may no longer pass, such as a base branch deleted since.
@@ -746,6 +761,28 @@ const launchesThread = McpToolAccess.startsThreads(
         }),
       );
       const thread = result.projection.thread;
+      // A replay keeps the filing the first launch chose, even if the project
+      // default changed since.
+      if (!replaying && projectDefaultWorkspaceId !== null) {
+        const settings = yield* ServerSettings.ServerSettingsService;
+        const current = yield* settings.getSettings.pipe(Effect.mapError(unavailable));
+        yield* settings
+          .updateSettings({
+            sidebarThreadWorkspaceAssignments: {
+              ...current.sidebarThreadWorkspaceAssignments,
+              [threadWorkspaceAssignmentKey(scope.environmentId, thread.id)]:
+                projectDefaultWorkspaceId,
+            },
+          })
+          .pipe(
+            Effect.catchCause((cause) =>
+              Effect.logWarning(
+                "Could not file a launched thread into its project workspace",
+                cause,
+              ),
+            ),
+          );
+      }
       const run = result.projection.runs.find((run) => run.userMessageId === messageId);
       // A retry leaves the thread's group to the user. One that raced the first call only
       // shows as resumed.

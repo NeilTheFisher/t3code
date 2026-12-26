@@ -5675,6 +5675,50 @@
       }
     ]
   ],
+  "6927fa67fafa80a6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Listed thread workspaces ",
+          [
+            "count"
+          ],
+          " time"
+        ],
+        "other": [
+          "Listed thread workspaces ",
+          [
+            "count"
+          ],
+          " times"
+        ]
+      }
+    ]
+  ],
+  "7318a549241c4681": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Tried to list thread workspaces ",
+          [
+            "count"
+          ],
+          " time"
+        ],
+        "other": [
+          "Tried to list thread workspaces ",
+          [
+            "count"
+          ],
+          " times"
+        ]
+      }
+    ]
+  ],
   "06136df07db0117f": [
     [
       "count",
@@ -14219,13 +14263,6 @@
   "67869bdb794465ef": "Resultados de búsqueda de hilos",
   "234faf7d865dd9e7": "No se pudo buscar en los mensajes de los hilos",
   "783b07af89f80cc1": "No se encontraron hilos",
-  "6a35cece5f412341": [
-    "No projects in ",
-    [
-      "profile"
-    ],
-    " yet"
-  ],
   "ca631f58b4dc43da": "No hay hilos activos en estos proyectos",
   "90ed733a01d81862": [
     "No hay hilos activos en ",
@@ -14270,7 +14307,6 @@
   "663f4b255cfd45d7": "Resueltos",
   "3fa8f2db539948b2": "Cargando",
   "b655b62eded46c1a": "No se pudieron cargar los hilos anteriores. Reintentar",
-  "64ae075b900c347b": "Right-click its icon below to add some",
   "08ff4b5e32bc46b8": "No hay proyectos que coincidan.",
   "6392f9e0f61ae70c": "Aún no hay proyectos",
   "19df05d390e2c3ae": "Mostrar todos los proyectos",
@@ -32238,6 +32274,8 @@
   "ca14743711c0ef6a": "No se pudieron restaurar los ajustes del tema",
   "6fe6f36c8f891637": "Días de inactividad antes de resolver automáticamente",
   "6274c9c302ffafc6": "Barra lateral",
+  "9dc7451d3783f8c9": "Group threads into named workspaces with a strip in the sidebar footer. Assign threads from their context menu or by dragging them onto a workspace.",
+  "4223006aab43c0af": "Thread workspaces",
   "d3fcfd3978110b84": "Restablecer la agrupación de proyectos al valor predeterminado",
   "dc07aa37cbf0c321": "Agrupación de proyectos",
   "2d56fec612cd7754": "Restablecer el orden de proyectos al valor predeterminado",
@@ -35522,6 +35560,7 @@
   "bdf0ae3b21ae39bf": "restaurar reabrir historial eliminado proyectos",
   "d02dc45e5e8c7876": "Collapse composer on scroll",
   "72746eab883fb3e1": "Gerrit HTTP credentials",
+  "e01d2afebf1303ee": "Thread workspaces (beta)",
   "848e3a957d60d93d": "Ponle una etiqueta al host.",
   "86b5603ea9b67297": "Introduce el origen del gateway, como https://gateway.example.ts.net:4700.",
   "95cd621651262be3": "Mantén los límites dentro de los rangos indicados.",
@@ -35778,17 +35817,6 @@
   "4845d80ee1fe19a3": "Hasta que se resuelva",
   "8ecce321b138f497": "Durante 1 hora",
   "ade891d044b9530c": "Hasta mañana",
-  "0a39a2f3a59e789d": "Double-click or right-click to edit",
-  "536f22b18be19223": [
-    [
-      "count"
-    ],
-    " need you"
-  ],
-  "970b485c0df86bbd": "Profile name",
-  "08743794f3ed21ca": "Profile color",
-  "4fa6fc3f5dc00dd9": "Projects (none yet)",
-  "dda0b75fc5854fda": "Delete",
   "7737f15cc36390b8": ", te necesita",
   "47b0ec14afc8d78e": ", con errores",
   "d65c42826207b5ea": ", terminado",

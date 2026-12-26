@@ -115,6 +115,56 @@ export const SidebarThreadPreviewCount = Schema.Int.check(
 export type SidebarThreadPreviewCount = typeof SidebarThreadPreviewCount.Type;
 const DEFAULT_SIDEBAR_THREAD_PREVIEW_COUNT: SidebarThreadPreviewCount = 6;
 
+/** A named group of threads kept separate from the rest of the inbox. */
+export const SidebarThreadWorkspace = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  name: TrimmedNonEmptyString,
+  icon: TrimmedNonEmptyString,
+  tint: TrimmedNonEmptyString,
+});
+export type SidebarThreadWorkspace = typeof SidebarThreadWorkspace.Type;
+
+/** What an agent needs to identify a workspace; icons and tints stay a client concern. */
+export const ThreadWorkspaceRef = Schema.Struct({
+  id: TrimmedNonEmptyString,
+  name: TrimmedNonEmptyString,
+});
+export type ThreadWorkspaceRef = typeof ThreadWorkspaceRef.Type;
+
+export const DEFAULT_THREAD_WORKSPACE_ICON = "briefcase";
+export const DEFAULT_THREAD_WORKSPACE_TINT = "info";
+
+/** Shown, without being saved, until the first workspace edit persists a list. */
+const DEFAULT_THREAD_WORKSPACES: readonly SidebarThreadWorkspace[] = [
+  { id: "work", name: "Work", icon: "building-2", tint: "info" },
+  { id: "personal", name: "Personal", icon: "house", tint: "success" },
+];
+
+/** The list every surface must agree on, including the seeded defaults nobody saved. */
+export function effectiveThreadWorkspaces(
+  settings: Pick<ServerSettings, "sidebarThreadWorkspacesEnabled" | "sidebarThreadWorkspaces">,
+): readonly SidebarThreadWorkspace[] {
+  return settings.sidebarThreadWorkspacesEnabled !== false &&
+    settings.sidebarThreadWorkspaces.length === 0
+    ? DEFAULT_THREAD_WORKSPACES
+    : settings.sidebarThreadWorkspaces;
+}
+
+/** Assignment map key. Mirrors `scopedThreadKey`, which clients already use for thread identity. */
+export function threadWorkspaceAssignmentKey(environmentId: string, threadId: string): string {
+  return `${environmentId}:${threadId}`;
+}
+
+/** An assignment to a deleted workspace is unassigned, not a dangling id. */
+export function resolveAssignedWorkspaceId(
+  assignments: Readonly<Record<string, string>>,
+  threadKey: string,
+  workspaces: readonly SidebarThreadWorkspace[],
+): string | null {
+  const assigned = assignments[threadKey];
+  if (assigned === undefined) return null;
+  return workspaces.some((workspace) => workspace.id === assigned) ? assigned : null;
+}
 export const MIN_SIDEBAR_AUTO_SETTLE_AFTER_DAYS = 1;
 export const MAX_SIDEBAR_AUTO_SETTLE_AFTER_DAYS = 90;
 export const SidebarAutoSettleAfterDays = Schema.Number.check(
@@ -630,6 +680,10 @@ export const ClientSettingsSchema = Schema.Struct({
   sidebarThreadGroupTint: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   sidebarThreadPreviewCount: SidebarThreadPreviewCount.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SIDEBAR_THREAD_PREVIEW_COUNT)),
+  ),
+  // Null is the "All" selection: no workspace filter is applied.
+  sidebarActiveThreadWorkspaceId: Schema.NullOr(TrimmedNonEmptyString).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
   ),
   sidebarProjectGroupingMode: SidebarProjectGroupingMode.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SIDEBAR_PROJECT_GROUPING_MODE)),
@@ -1310,6 +1364,7 @@ export const PROJECT_SCOPED_SERVER_SETTING_KEYS = [
   "defaultModelSelection",
   "defaultRuntimeMode",
   "defaultThreadEnvMode",
+  "defaultThreadWorkspaceId",
   "newWorktreesStartFromOrigin",
   "worktreeSubmodules",
   "defaultAutoPull",
@@ -1350,6 +1405,7 @@ export const ProjectSettingsOverrides = Schema.Struct({
   defaultModelSelection: Schema.optionalKey(Schema.NullOr(ModelSelection)),
   defaultRuntimeMode: Schema.optionalKey(RuntimeMode),
   defaultThreadEnvMode: Schema.optionalKey(ThreadEnvMode),
+  defaultThreadWorkspaceId: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
   newWorktreesStartFromOrigin: Schema.optionalKey(Schema.Boolean),
   worktreeSubmodules: ForwardCompatibleOptional(WorktreeSubmodules),
   defaultAutoPull: Schema.optionalKey(Schema.Boolean),
@@ -1402,6 +1458,7 @@ const NULLABLE_PROJECT_SETTINGS_OVERRIDES: ReadonlySet<ProjectScopedServerSettin
   }[ProjectScopedServerSettingKey]
 >([
   "defaultModelSelection",
+  "defaultThreadWorkspaceId",
   "sourceControlWriterModelSelection",
   "reviewGuideModelSelection",
   "pullRequestMergeMethod",
@@ -1682,6 +1739,21 @@ export const ServerSettings = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
   sidebarAutoSettleOnMerge: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /**
+   * Thread workspaces live on the server so every device pointed at this
+   * environment files threads the same way. The active workspace stays a client
+   * preference: which one you are looking at belongs to the screen.
+   */
+  sidebarThreadWorkspacesEnabled: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(true)),
+  ),
+  sidebarThreadWorkspaces: Schema.Array(SidebarThreadWorkspace).pipe(
+    Schema.withDecodingDefault(Effect.succeed([])),
+  ),
+  sidebarThreadWorkspaceAssignments: Schema.Record(
+    TrimmedNonEmptyString,
+    TrimmedNonEmptyString,
+  ).pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   backgroundActivity: BackgroundActivitySettings,
 
   automaticGitFetchInterval: Schema.DurationFromMillis.pipe(
@@ -1722,6 +1794,10 @@ export const ServerSettings = Schema.Struct({
   environmentName: EnvironmentName.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   /** Null inherits t3.json, then local; omit it on the wire for older clients requiring a literal. */
   defaultThreadEnvMode: OmittedWhenNull(ThreadEnvMode),
+  /** Null leaves a new thread unfiled; a project override makes it explicit. */
+  defaultThreadWorkspaceId: Schema.NullOr(TrimmedNonEmptyString).pipe(
+    Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
   newWorktreesStartFromOrigin: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(true)),
   ),
@@ -2443,6 +2519,11 @@ export const ServerSettingsPatch = Schema.Struct({
   idleCompaction: Schema.optionalKey(IdleCompactionMode),
   sidebarAutoSettleKeepPullRequests: Schema.optionalKey(Schema.Boolean),
   sidebarAutoSettleOnMerge: Schema.optionalKey(Schema.Boolean),
+  sidebarThreadWorkspacesEnabled: Schema.optionalKey(Schema.Boolean),
+  sidebarThreadWorkspaces: Schema.optionalKey(Schema.Array(SidebarThreadWorkspace)),
+  sidebarThreadWorkspaceAssignments: Schema.optionalKey(
+    Schema.Record(TrimmedNonEmptyString, TrimmedNonEmptyString),
+  ),
   autoResumeLimitedThreads: Schema.optionalKey(Schema.Boolean),
   snoozeLimitedThreads: Schema.optionalKey(Schema.Boolean),
   snoozePresets: Schema.optionalKey(SnoozePresetSettings),
@@ -2482,6 +2563,7 @@ export const ServerSettingsPatch = Schema.Struct({
   environmentIcon: Schema.optionalKey(Schema.NullOr(EnvironmentMachineKind)),
   environmentName: Schema.optionalKey(EnvironmentName),
   defaultThreadEnvMode: Schema.optionalKey(Schema.NullOr(ThreadEnvMode)),
+  defaultThreadWorkspaceId: Schema.optionalKey(Schema.NullOr(TrimmedNonEmptyString)),
   newWorktreesStartFromOrigin: Schema.optionalKey(Schema.Boolean),
   worktreeSubmodules: Schema.optionalKey(Schema.NullOr(WorktreeSubmodules)),
   addProjectBaseDirectory: Schema.optionalKey(TrimmedString),

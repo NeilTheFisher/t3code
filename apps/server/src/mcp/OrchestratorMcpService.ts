@@ -60,6 +60,9 @@ import {
   type ProviderOptionDescriptor,
   type ProviderOptionSelection,
   ProviderRequestKind,
+  effectiveThreadWorkspaces,
+  threadWorkspaceAssignmentKey,
+  type ThreadWorkspaceRef,
   type RuntimeMode,
   type ScheduledTask,
   type ScheduledTaskUpsertInput,
@@ -1119,6 +1122,7 @@ function listItemFromShell(
   scope: McpInvocationScope,
   shell: OrchestrationV2ThreadShell,
   nowMs: number,
+  workspace: ThreadWorkspaceRef | null,
 ): OrchestratorMcpThreadListItem {
   return {
     threadId: shell.id,
@@ -1145,6 +1149,7 @@ function listItemFromShell(
     relationshipToParent: shell.lineage.relationshipToParent,
     ...orchestratorMcpThreadReadOnly(shell),
     ...(shell.delegatedFrom == null ? {} : { delegatedFrom: shell.delegatedFrom }),
+    workspace,
     itemCount: shell.visibleItemCount,
     createdAt: DateTime.formatIso(shell.createdAt),
     updatedAt: DateTime.formatIso(shell.updatedAt),
@@ -4010,6 +4015,21 @@ const make = Effect.gen(function* () {
       }
       const listFailure = (error: unknown) =>
         failure("orchestration_error", `Unable to list threads: ${errorMessage(error)}`);
+      const settings = yield* serverSettings.getSettings.pipe(
+        Effect.mapError((error) =>
+          failure("orchestration_error", `Unable to read settings: ${error.message}`),
+        ),
+      );
+      const workspaces = effectiveThreadWorkspaces(settings);
+      const workspaceById = new Map(workspaces.map((workspace) => [workspace.id, workspace]));
+      const workspaceFor = (threadId: ThreadId): ThreadWorkspaceRef | null => {
+        const assigned =
+          settings.sidebarThreadWorkspaceAssignments[
+            threadWorkspaceAssignmentKey(scope.environmentId, threadId)
+          ];
+        const workspace = assigned === undefined ? undefined : workspaceById.get(assigned);
+        return workspace === undefined ? null : { id: workspace.id, name: workspace.name };
+      };
       // An empty list is no filter: clients that fill every optional field send `[]`.
       const statuses =
         input.statuses === undefined || input.statuses.length === 0
@@ -4087,7 +4107,9 @@ const make = Effect.gen(function* () {
         counted = page;
       }
       const currentThreadId = parent?.thread.id ?? null;
-      const rows = page.map((shell) => listItemFromShell(scope, shell, nowMs));
+      const rows = page.map((shell) =>
+        listItemFromShell(scope, shell, nowMs, workspaceFor(shell.id)),
+      );
       const kept = threadListRowsWithinBudget({ projectId, currentThreadId, total }, rows);
       // A page cut short for size resumes at the first thread left out.
       const leftOut = page.at(kept);

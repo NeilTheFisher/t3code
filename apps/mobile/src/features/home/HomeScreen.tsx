@@ -137,6 +137,7 @@ import {
   useThreadListSelection,
   type BulkThreadListHandlers,
 } from "../threads/ThreadListSelectionBar";
+import type { HomeListFilterMenuWorkspace } from "./home-list-filter-menu";
 
 interface HomeScreenProps {
   /** Whether this list is the one on screen; see `useHomeRouteVisible`. */
@@ -150,6 +151,12 @@ interface HomeScreenProps {
   readonly onOpenThread: OpenThread;
   readonly projects: ReadonlyArray<EnvironmentProject>;
   readonly threads: ReadonlyArray<EnvironmentThreadShell>;
+  /** Workspaces the connected environments define, for the list filter. */
+  readonly workspaces?: ReadonlyArray<HomeListFilterMenuWorkspace>;
+  readonly selectedWorkspaceId?: string | null;
+  readonly onWorkspaceChange?: (workspaceId: string | null) => void;
+  /** Narrows the list to one workspace; null means every thread. */
+  readonly workspaceFilter?: ((thread: EnvironmentThreadShell) => boolean) | null;
   readonly pendingTasks: ReadonlyArray<PendingNewTask>;
   readonly catalogState: WorkspaceState;
   readonly environments: ReadonlyArray<
@@ -454,6 +461,9 @@ export function HomeScreen(props: HomeScreenProps) {
     projectRefs: scopedProjectGroup?.projectRefs ?? null,
     query: props.searchQuery,
   });
+  const workspaceVisibleThreads = props.workspaceFilter
+    ? props.threads.filter(props.workspaceFilter)
+    : props.threads;
   const handleSettleThread = props.onSettleThread;
   const handleSnoozeThread = props.onSnoozeThread;
   const handleUnsnoozeThread = props.onUnsnoozeThread;
@@ -532,7 +542,7 @@ export function HomeScreen(props: HomeScreenProps) {
     olderSettledShelf,
     olderSettledFailed,
   } = useThreadList({
-    threads: props.threads,
+    threads: workspaceVisibleThreads,
     pendingTasks: props.pendingTasks,
     environmentId: props.selectedEnvironmentId,
     projectRefs: scopedProjectGroup === null ? null : scopedProjectGroup.projectRefs,
@@ -1015,8 +1025,10 @@ export function HomeScreen(props: HomeScreenProps) {
             key: scope.key,
             label: scope.title,
           }))}
+          workspaces={props.workspaces}
           selectedEnvironmentId={props.selectedEnvironmentId}
           selectedProjectKey={props.selectedProjectKey}
+          selectedWorkspaceId={props.selectedWorkspaceId ?? null}
           onEnvironmentChange={props.onEnvironmentChange}
           onProjectChange={props.onProjectChange}
           selectionActive={selectionMode}
@@ -1025,6 +1037,7 @@ export function HomeScreen(props: HomeScreenProps) {
               ? () => (selectionMode ? cancelSelection() : startSelection())
               : undefined
           }
+          onWorkspaceChange={props.onWorkspaceChange}
         />
       ) : null}
     </>

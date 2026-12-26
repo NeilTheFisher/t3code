@@ -190,6 +190,7 @@ export function useThreadList(input: {
   readonly snoozedShelfExpanded: boolean;
   readonly settledShelfExpanded: boolean;
   readonly selectedThreadKey: string | null;
+  readonly workspaceFilter?: ((thread: EnvironmentThreadShell) => boolean) | null;
 }) {
   // Rows hold resolved text, so two builds of an unchanged row compare equal; a language switch rebuilds them.
   const messages = useMessages();
@@ -316,17 +317,21 @@ export function useThreadList(input: {
         selectedThreadKey: input.selectedThreadKey,
         toggledGroupKeys: input.toggledGroupKeys,
         isListedSettled: isListed,
-        unloadedSettledCount: unloadedCount(
-          threads.filter(
-            (thread) =>
-              thread.archivedAt === null &&
-              scopes.some(
-                (scope) =>
-                  scope.environmentId === thread.environmentId &&
-                  (scope.projectIds === null || scope.projectIds.includes(thread.projectId)),
-              ),
-          ),
-        ),
+        unloadedSettledCount:
+          input.workspaceFilter == null
+            ? unloadedCount(
+                threads.filter(
+                  (thread) =>
+                    thread.archivedAt === null &&
+                    scopes.some(
+                      (scope) =>
+                        scope.environmentId === thread.environmentId &&
+                        (scope.projectIds === null || scope.projectIds.includes(thread.projectId)),
+                    ),
+                ),
+              )
+            : 0,
+        workspaceFilter: input.workspaceFilter ?? null,
       }),
     [
       input.pendingOrder,
@@ -352,6 +357,7 @@ export function useThreadList(input: {
       isListed,
       unloadedCount,
       scopes,
+      input.workspaceFilter,
     ],
   );
   const olderSettledFailed = useOlderSettledShelfGrowth(

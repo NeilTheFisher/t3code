@@ -3,6 +3,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
+  DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   EventId,
   ProjectId,
@@ -34,6 +35,7 @@ import * as ThreadManagement from "../../../orchestration-v2/ThreadManagementSer
 import * as ManagedProjectFolders from "../../../project/ManagedProjectFolders.ts";
 import * as Project from "../../../project/ProjectService.ts";
 import * as DocumentText from "../../../provider/DocumentText.ts";
+import * as ServerSettings from "../../../serverSettings.ts";
 import * as ProviderRegistryMock from "../../../provider/testUtils/providerRegistryMock.ts";
 import * as GitVcsDriver from "../../../vcs/GitVcsDriver.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -55,6 +57,9 @@ const clientLaunchHarness = (input: {
   /** Where Settings saves a project's model; the legacy project field stays null. */
   readonly overrideModel?: ModelSelection;
   readonly defaultAutoPull?: boolean;
+  readonly extraSettings?: NonNullable<
+    Parameters<typeof McpToolkitSupport.makeMcpTestBaseLayer>[0]
+  >["settings"];
   readonly launched: Array<ThreadLaunch.ThreadLaunchInput>;
   readonly workspaceRoot?: string;
   readonly checkWorktreeBase?: ThreadLaunch.ThreadLaunchService["Service"]["checkWorktreeBase"];
@@ -104,6 +109,7 @@ const clientLaunchHarness = (input: {
               [projectId]: { defaultModelSelection: input.overrideModel },
             },
           }),
+      ...input.extraSettings,
     },
   });
   const layerSeed = Layer.effectDiscard(
@@ -812,6 +818,38 @@ it.effect("a retried launch replays after the project loses its default model", 
         launched[0]?.threadId,
         launched[0]?.threadId,
       ]);
+    }),
+  ),
+);
+
+it.effect("a launch files the thread into the project's default workspace", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const projectId = ProjectId.make("project:client-target");
+      const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+      const { call, built } = yield* clientLaunchHarness({
+        runtimeModeCeiling: "auto",
+        launched,
+        extraSettings: {
+          ...DEFAULT_SERVER_SETTINGS,
+          sidebarThreadWorkspacesEnabled: true,
+          sidebarThreadWorkspaces: [{ id: "work", name: "Work", icon: "briefcase", tint: "info" }],
+          projectSettingsFolded: false,
+          projectSettingsOverrides: { [projectId]: { defaultThreadWorkspaceId: "work" } },
+        },
+      });
+      const events = yield* call("t3_thread_launch", { title: "Fix", projectId });
+
+      expect(events.at(-1)?.result).toMatchObject({ threadId: expect.anything() });
+      const settings = yield* ServerSettings.ServerSettingsService.pipe(
+        Effect.flatMap((service) => service.getSettings),
+        Effect.provideContext(built),
+      );
+      const threadId = launched[0]?.threadId;
+      expect(threadId).toBeDefined();
+      expect(settings.sidebarThreadWorkspaceAssignments[`environment:${String(threadId)}`]).toBe(
+        "work",
+      );
     }),
   ),
 );

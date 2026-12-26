@@ -25,6 +25,7 @@ import {
   type SidebarProjectGroupingMode,
 } from "@t3tools/contracts";
 import {
+  DEFAULT_SERVER_SETTINGS,
   DEFAULT_UNIFIED_SETTINGS,
   type DiffLayout,
   MAX_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,
@@ -920,6 +921,36 @@ export function GeneralSettingsPanel() {
 
       <SettingsSection id="sidebar" title={gt`Sidebar`}>
         <SidebarNavigationSettings />
+        <SettingsRow
+          serverScoped
+          settingKeys={["sidebarThreadWorkspacesEnabled"]}
+          {...setting("thread-workspaces")}
+          description={gt`Group threads into named workspaces with a strip in the sidebar footer. Assign threads from their context menu or by dragging them onto a workspace.`}
+          resetAction={
+            settings.sidebarThreadWorkspacesEnabled !==
+            DEFAULT_SERVER_SETTINGS.sidebarThreadWorkspacesEnabled ? (
+              <SettingResetButton
+                ariaLabel="thread workspaces"
+                onClick={() =>
+                  updateSettings({
+                    sidebarThreadWorkspacesEnabled:
+                      DEFAULT_SERVER_SETTINGS.sidebarThreadWorkspacesEnabled,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <ScopedSwitch
+              settingKeys={["sidebarThreadWorkspacesEnabled"]}
+              checked={settings.sidebarThreadWorkspacesEnabled ?? true}
+              onCheckedChange={(checked) =>
+                updateSettings({ sidebarThreadWorkspacesEnabled: Boolean(checked) })
+              }
+              aria-label={gt`Thread workspaces`}
+            />
+          }
+        />
         <SettingsRow
           {...setting("project-grouping")}
           description={<T>Combine matching repositories across environments.</T>}
