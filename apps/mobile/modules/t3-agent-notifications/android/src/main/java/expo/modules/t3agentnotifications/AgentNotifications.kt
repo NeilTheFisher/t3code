@@ -107,6 +107,19 @@ object AgentNotifications {
       .forEach { manager.cancel(it.tag, it.id) }
   }
 
+  /** Clears every agent card without changing registration or replay history. */
+  @Synchronized
+  fun dismissAll(context: Context) {
+    cancelActivity(context)
+    val manager = manager(context)
+    manager.activeNotifications.filter {
+      it.tag == ALERT_TAG ||
+        it.tag?.startsWith(ALERT_THREAD_TAG) == true ||
+        it.tag?.startsWith("$ALERT_TAG-summary:") == true
+    }
+      .forEach { manager.cancel(it.tag, it.id) }
+  }
+
   @Volatile private var threadOnScreen: String? = null
 
   fun setThreadOnScreen(path: String?) {

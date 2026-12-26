@@ -31,6 +31,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { supportsAgentAwarenessPush } from "../agent-awareness/capabilities";
 import {
+  dismissAndroidAgentNotifications,
   openAndroidLiveUpdateSettings,
   supportsAndroidLiveUpdateSettings,
 } from "../agent-awareness/androidNotifications";
@@ -476,6 +477,18 @@ function ConfiguredSettingsNotificationsRouteScreen() {
     );
   };
 
+  const clearNotifications = async () => {
+    try {
+      if (Platform.OS === "android") {
+        dismissAndroidAgentNotifications();
+      } else if (Platform.OS === "ios") {
+        await Notifications.dismissAllNotificationsAsync();
+      }
+    } catch {
+      Dialog.alert(gt`Couldn't clear notifications`, gt`Try again.`);
+    }
+  };
+
   async function disableLiveActivities() {
     let token: string | null = null;
     if (isSignedIn) {
@@ -650,6 +663,13 @@ function ConfiguredSettingsNotificationsRouteScreen() {
                   );
                 });
               }}
+            />
+          ) : null}
+          {agentAwarenessPlatform.supported ? (
+            <SettingsRow
+              icon="trash"
+              label={gt`Clear notifications`}
+              onPress={() => void clearNotifications()}
             />
           ) : null}
         </SettingsSection>

@@ -7,6 +7,7 @@ import android.app.NotificationChannel
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
@@ -981,6 +982,63 @@ class AgentNotificationsDismissTest : AgentNotificationsFixture() {
       terminal(now - 1000, group = "environment/thread-204")
     )
     assertEquals(1, manager.activeNotifications.size)
+  }
+
+  @Test
+  fun dismissAllClearsAgentCardsAndKeepsRegistrationAndAlertHistory() {
+    val now = System.currentTimeMillis()
+    val batch = update("batch", false).filterKeys { !it.startsWith("alert_") }
+    AgentNotifications.receive(context, terminal(now, id = "thread-alert"))
+    AgentNotifications.receive(
+      context,
+      batch + mapOf("alert_id" to "batch-a", "alert_title" to "Project A")
+    )
+    AgentNotifications.receive(
+      context,
+      batch + mapOf("alert_id" to "batch-b", "alert_title" to "Project B")
+    )
+    AgentNotifications.receive(
+      context,
+      update("activity", true).filterKeys { !it.startsWith("alert_") }
+    )
+
+    assertEquals(
+      setOf(
+        "t3-agent-activity",
+        "t3-agent-alert",
+        "t3-agent-alert-thread:environment/thread",
+        "t3-agent-alert-summary:t3-agent-alert"
+      ),
+      manager.activeNotifications.map { it.tag }.toSet()
+    )
+    val alarms = shadowOf(context.getSystemService(AlarmManager::class.java))
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+      assertEquals(1, alarms.scheduledAlarms.size)
+    }
+
+    AgentNotifications.dismissAll(context)
+
+    assertTrue(manager.activeNotifications.isEmpty())
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+      assertTrue(alarms.scheduledAlarms.isEmpty())
+    }
+    val prefs = context.getSharedPreferences("t3-agent-notifications", Context.MODE_PRIVATE)
+    assertTrue(prefs.getBoolean("enabled", false))
+    assertTrue(prefs.getBoolean("ongoing", false))
+    assertEquals("device", prefs.getString("deviceId", null))
+    assertEquals("user", prefs.getString("userId", null))
+    assertEquals("t3code-dev", prefs.getString("scheme", null))
+
+    AgentNotifications.receive(
+      context,
+      batch + mapOf("alert_id" to "batch-a", "alert_title" to "Project A")
+    )
+    assertTrue(manager.activeNotifications.isEmpty())
+    AgentNotifications.receive(
+      context,
+      batch + mapOf("alert_id" to "batch-c", "alert_title" to "Project C")
+    )
+    assertEquals("t3-agent-alert", manager.activeNotifications.single().tag)
   }
 
   @Test

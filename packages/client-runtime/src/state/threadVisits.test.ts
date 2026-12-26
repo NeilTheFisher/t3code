@@ -25,7 +25,7 @@ import { recordRpcStream } from "../../testkit/story/Runner.ts";
 import * as Story from "../../testkit/story/Story.ts";
 import * as EnvironmentShells from "./environmentShells.ts";
 import { v2ShellSnapshot, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
-import { claimThreadOpen, makeThreadOpenLedger, ThreadOpens } from "./threadSearch.ts";
+import { makeThreadOpenLedger, ThreadOpens } from "./threadSearch.ts";
 import {
   createThreadVisitTracker,
   layer,
@@ -162,7 +162,7 @@ it("does not report a visit the client never dispatches", () => {
     lastVisitedAt: at(10),
     latestRun: { completedAt: at(9) },
   });
-  claimThreadOpen(environmentId, t.ref.threadId, Date.UTC(2026, 0, 1));
+  t.threadOpens.claim(environmentId, t.ref.threadId, Date.UTC(2026, 0, 1));
   t.mount();
   t.update({ lastVisitedAt: at(9) });
   expect(t.onVisits).toEqual([]);
@@ -180,7 +180,7 @@ it("sends an unseen completion without waiting for the throttle", () => {
 });
 it("does not resend the open a palette pick already sent", () => {
   using t = setup("thread-palette", { updatedAt: at(10), lastVisitedAt: at(0), latestRun: null });
-  claimThreadOpen(environmentId, t.ref.threadId, Date.UTC(2026, 0, 1));
+  t.threadOpens.claim(environmentId, t.ref.threadId, Date.UTC(2026, 0, 1));
   t.mount();
   expect(t.visits).toEqual([{ threadId: t.ref.threadId, visitedAt: at(10) }]);
 });

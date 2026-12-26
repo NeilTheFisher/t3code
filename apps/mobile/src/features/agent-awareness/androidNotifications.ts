@@ -5,6 +5,7 @@ import { Linking, Platform } from "react-native";
 interface AndroidAgentNotifications {
   configure(deviceId: string, userId: string, scheme: string, ongoingEnabled: boolean): void;
   clear(): void;
+  dismissAll?(): void;
   setThreadOnScreen?(path: string | null): void;
   dismissThread?(group: string, readAt: string): void;
   subscribeToTopic?(topic: string): void;
@@ -50,6 +51,10 @@ export function subscribeAndroidAgentNotificationsTopic(topic: string): void {
 
 export function clearAndroidAgentNotifications(): void {
   native?.clear?.();
+}
+
+export function dismissAndroidAgentNotifications(): void {
+  native?.dismissAll?.();
 }
 
 export function setAndroidThreadOnScreen(path: string | null): void {
