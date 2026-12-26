@@ -11,7 +11,7 @@ import {
   phononVoiceFor,
   voiceCatalogUrl,
 } from "@t3tools/client-runtime/phonon-voices";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { useEffect, useState } from "react";

@@ -18,7 +18,7 @@ import {
   DEFAULT_THREAD_WORKSPACE_ICON,
   DEFAULT_THREAD_WORKSPACE_TINT,
   type SidebarThreadWorkspace,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
 
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";

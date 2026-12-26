@@ -1699,8 +1699,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         titleLimit: 50,
       },
     );
-  const { results: threadSearchResults, otherWorkspacesStartIndex } =
-    orderThreadWorkspaceSearch(unorderedThreadSearchResults, workspaceFilter);
+  const { results: threadSearchResults, otherWorkspacesStartIndex } = orderThreadWorkspaceSearch(
+    unorderedThreadSearchResults,
+    workspaceFilter,
+  );
   // Only rows listed for their messages show one, and open find on it.
   const threadSearchMatchByKey = new Map(
     threadContentResults.flatMap((thread) => {
@@ -4210,6 +4212,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                   onSelect={selectThreadSearchResult}
                   onContextMenu={handleSearchResultContextMenu}
                   onFileDropThreads={handleFileDrop}
+                  onDragStart={startSearchRowDrag}
                 />
               </DndContext>
             ) : (

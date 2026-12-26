@@ -6,7 +6,7 @@ import {
   type ServerSettingsPatch,
   type SidebarThreadWorkspace,
   type ThreadWorkspaceRef,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
 
 type WorkspaceSettings = Pick<
   ServerSettings,

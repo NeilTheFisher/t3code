@@ -3,7 +3,7 @@ import {
   DEFAULT_SERVER_SETTINGS,
   type ServerSettings,
   type SidebarThreadWorkspace,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
 
 import {
   planThreadWorkspaceFile,

@@ -5,7 +5,7 @@ import {
   type ServerSettings,
   type ServerSettingsPatch,
   type SidebarThreadWorkspace,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 
 export type ThreadWorkspaceSettings = {

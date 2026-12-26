@@ -290,7 +290,7 @@ export class ServerBrowserContexts {
     return {
       executable,
       env,
-      args: [...previewBrowserArgs(env, userAgent), ...(wasm?.args ?? [])],
+      args: [...previewBrowserArgs(env, userAgent ?? undefined), ...(wasm?.args ?? [])],
       ignoreDefaultArgs: ["--enable-automation", ...(wasm ? [wasm.disabled] : [])],
       headless: true,
       // Only an explicit operator opt-out disables sandboxing. Launch errors never do.

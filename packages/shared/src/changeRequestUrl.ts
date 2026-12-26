@@ -1,4 +1,4 @@
-import type { ThreadLinkedPullRequest } from "@t3tools/contracts";
+import type { ThreadLinkedPullRequest } from "@t3tools/contracts/threadPullRequest";
 import { canonicalRepositoryKey } from "./sourceControl.ts";
 
 /**

@@ -1,4 +1,5 @@
 import {
+  EnvironmentId,
   ThreadId,
   CheckpointRef,
   NodeId,

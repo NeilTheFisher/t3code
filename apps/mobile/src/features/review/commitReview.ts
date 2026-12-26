@@ -1,4 +1,4 @@
-import type { ReviewDiffPreviewInput, ReviewDiffPreviewSource } from "@t3tools/contracts";
+import type { ReviewDiffPreviewInput, ReviewDiffPreviewSource } from "@t3tools/contracts/review";
 
 /** The preview kinds the review sheet reads a section from on its own. */
 export type ReviewPreviewSourceKind = "working-tree" | "branch-range" | "commit";

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import type { VcsGraphRef } from "@t3tools/contracts";
+import type { VcsGraphRef } from "@t3tools/contracts/git";
 
 import {
   COMMIT_GRAPH_MAX_LIMIT,

@@ -1,7 +1,7 @@
 // Phonon runs in a hidden WebView because Hermes has neither WebGPU nor WASM.
 // The page is app-owned; the engine and weights come from the environment origin
 // so the model cache and the weight proxy share one authenticated connection.
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { PHONON_DEFAULT_VOICE } from "@t3tools/client-runtime/phonon-voices";
 import type { WebView } from "react-native-webview";
 import type { WebViewMessageEvent } from "react-native-webview";

@@ -3,12 +3,12 @@ import { Atom } from "effect/reactivity";
 import {
   DEFAULT_THREAD_WORKSPACE_ICON,
   effectiveThreadWorkspaces,
-  EnvironmentId,
   threadWorkspaceAssignmentKey,
   type ServerSettings,
   type ServerSettingsPatch,
   type SidebarThreadWorkspace,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";

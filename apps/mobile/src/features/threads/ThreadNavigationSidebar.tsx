@@ -297,6 +297,21 @@ function ThreadNavigationSidebarPane(props: ThreadNavigationSidebarProps) {
     () => homeProjectIconFallbacksByKey(projectScopes),
     [projectScopes],
   );
+  const projectTitleByProjectKey = useMemo(
+    () =>
+      new Map(
+        projectScopes.flatMap((scope) =>
+          scope.projectRefs.map(
+            (projectRef) =>
+              [
+                scopedProjectKey(projectRef.environmentId, projectRef.projectId),
+                scope.title,
+              ] as const,
+          ),
+        ),
+      ),
+    [projectScopes],
+  );
   const projectDisplayNameByKey = useMemo(
     () => homeProjectDisplayNamesByKey(projects, projectScopes),
     [projects, projectScopes],

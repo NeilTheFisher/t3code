@@ -3,7 +3,7 @@ import "~/index.css";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
-import type { SidebarThreadWorkspace } from "@t3tools/contracts";
+import type { SidebarThreadWorkspace } from "@t3tools/contracts/settings";
 
 import { render } from "../../../test/render";
 import { Button } from "../ui/button";

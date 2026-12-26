@@ -7,7 +7,7 @@ import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as NodeOS from "node:os";
 
-import { type VcsError } from "@t3tools/contracts";
+import { type VcsError } from "@t3tools/contracts/vcs";
 
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import {

@@ -7,7 +7,7 @@ import * as Redacted from "effect/Redacted";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
-import { DEFAULT_SERVER_SETTINGS, type GerritSettings } from "@t3tools/contracts";
+import { DEFAULT_SERVER_SETTINGS, type GerritSettings } from "@t3tools/contracts/settings";
 import { decodeJsonResult } from "@t3tools/shared/schemaJson";
 
 import { collectUint8StreamText } from "@t3tools/provider-core/server/collectStreamText";

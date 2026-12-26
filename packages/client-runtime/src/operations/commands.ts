@@ -163,7 +163,9 @@ export interface UpdateThreadMetadataInput extends ThreadCommandInput {
   readonly expectedBranch?: string | null | undefined;
   readonly expectedEmpty?: boolean;
   /** Null restores the thread's provider instance choice. */
-  readonly idleCompaction?: import("@t3tools/contracts").OrchestrationV2ThreadIdleCompaction | null;
+  readonly idleCompaction?:
+    | import("@t3tools/contracts/orchestrationV2").OrchestrationV2ThreadIdleCompaction
+    | null;
 }
 
 export interface SetThreadRuntimeModeInput extends ThreadCommandInput {

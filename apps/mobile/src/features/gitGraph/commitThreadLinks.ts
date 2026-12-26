@@ -1,4 +1,4 @@
-import type { VcsGraphCommit, VcsGraphWorktree } from "@t3tools/contracts";
+import type { VcsGraphCommit, VcsGraphWorktree } from "@t3tools/contracts/git";
 
 /** The part of a thread shell a commit can be tied to. */
 export interface CommitThreadLinkThread {

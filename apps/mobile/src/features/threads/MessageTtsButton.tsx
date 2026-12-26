@@ -1,4 +1,4 @@
-import { type EnvironmentId, type MessageId } from "@t3tools/contracts";
+import { type EnvironmentId, type MessageId } from "@t3tools/contracts/baseSchemas";
 import { memo } from "react";
 import { ActivityIndicator, Pressable, type ColorValue } from "react-native";
 

@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { FileDiff } from "@pierre/diffs/react";
 import { memo, useEffect, useState } from "react";
 

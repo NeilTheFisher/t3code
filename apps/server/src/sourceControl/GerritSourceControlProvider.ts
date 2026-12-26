@@ -4,7 +4,7 @@ import {
   SourceControlProviderError,
   SourceControlProviderKind,
   type ChangeRequest,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/sourceControl";
 
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as GerritCli from "./GerritCli.ts";

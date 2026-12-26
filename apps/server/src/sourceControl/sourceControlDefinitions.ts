@@ -1,5 +1,5 @@
 import { builtInSourceControlDefinitions } from "@t3tools/source-control-definitions/registry";
-import { SourceControlProviderKind } from "@t3tools/contracts";
+import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import type { SourceControlDriver } from "@t3tools/source-control-core/server/driver";
 import { withOwnServices } from "@t3tools/source-control-core/server/driver";
 import * as Effect from "effect/Effect";

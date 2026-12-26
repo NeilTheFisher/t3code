@@ -251,14 +251,6 @@ export interface ChangeRequestLabels {
   readonly watch: string;
 }
 
-/** The nouns the generic (non-Gerrit) change-request labels are written with. */
-const PULL_REQUEST_TERMINOLOGY: ChangeRequestTerminology = {
-  shortLabel: "PR",
-  shortLabelWithArticle: "a PR",
-  singular: "pull request",
-  plural: "pull requests",
-};
-
 const DEFAULT_CHANGE_REQUEST_LABELS: ChangeRequestLabels = {
   merge: pullRequestActionLabel("merge", PULL_REQUEST_TERMINOLOGY),
   mergeConfirm: "Merge pull request?",

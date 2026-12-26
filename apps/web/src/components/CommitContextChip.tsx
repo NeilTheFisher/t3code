@@ -1,4 +1,4 @@
-import type { CommitContextRecord } from "@t3tools/contracts";
+import type { CommitContextRecord } from "@t3tools/contracts/composerContext";
 import { GitCommitHorizontalIcon } from "lucide-react";
 
 import { ContextChip, ContextChipLabel } from "./ContextChip";

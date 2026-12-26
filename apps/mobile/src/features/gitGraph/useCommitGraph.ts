@@ -1,6 +1,7 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, VcsLogGraphResult } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { VcsLogGraphResult } from "@t3tools/contracts/git";
 import { AsyncResult } from "effect/reactivity";
 import { mSource, msg } from "gt-react-native";
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";

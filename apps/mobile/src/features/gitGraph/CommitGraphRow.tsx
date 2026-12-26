@@ -1,5 +1,5 @@
 import type { GraphRow } from "@t3tools/client-runtime/gitGraph/graphLayout";
-import type { VcsGraphCommit } from "@t3tools/contracts";
+import type { VcsGraphCommit } from "@t3tools/contracts/git";
 import * as DateTime from "effect/DateTime";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";

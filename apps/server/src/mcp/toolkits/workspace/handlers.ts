@@ -1,4 +1,4 @@
-import { effectiveThreadWorkspaces } from "@t3tools/contracts";
+import { effectiveThreadWorkspaces } from "@t3tools/contracts/settings";
 import * as Effect from "effect/Effect";
 
 import * as ServerSettings from "../../../serverSettings.ts";

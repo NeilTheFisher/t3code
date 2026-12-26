@@ -1,4 +1,4 @@
-import type { VcsGraphWorktree } from "@t3tools/contracts";
+import type { VcsGraphWorktree } from "@t3tools/contracts/git";
 
 import type { MockWorktree } from "./mockGraph";
 

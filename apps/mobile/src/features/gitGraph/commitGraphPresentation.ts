@@ -1,4 +1,4 @@
-import type { VcsGraphRef, VcsGraphRefKind } from "@t3tools/contracts";
+import type { VcsGraphRef, VcsGraphRefKind } from "@t3tools/contracts/git";
 
 export const COMMIT_GRAPH_INITIAL_LIMIT = 120;
 export const COMMIT_GRAPH_PAGE_SIZE = 120;

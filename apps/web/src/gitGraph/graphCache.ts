@@ -1,4 +1,4 @@
-import type { VcsLogGraphResult, VcsStatusResult } from "@t3tools/contracts";
+import type { VcsLogGraphResult, VcsStatusResult } from "@t3tools/contracts/git";
 
 export interface CachedGraph {
   readonly result: VcsLogGraphResult;

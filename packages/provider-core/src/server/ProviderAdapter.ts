@@ -3,7 +3,6 @@ import * as NodeCrypto from "node:crypto";
 
 import {
   CheckpointId,
-  IdleCompactionMode,
   MessageId,
   NodeId,
   PositiveInt,
@@ -44,7 +43,7 @@ import {
   RuntimeMode,
 } from "@t3tools/contracts/providerPolicy";
 import type { ServerProviderAuth } from "@t3tools/contracts/server";
-import type { AgentFeedbackMode } from "@t3tools/contracts/settings";
+import { type AgentFeedbackMode, IdleCompactionMode } from "@t3tools/contracts/settings";
 import * as Context from "effect/Context";
 import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";

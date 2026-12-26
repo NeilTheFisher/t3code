@@ -1291,6 +1291,8 @@ export function buildThreadListItems(input: {
   readonly unloadedSettledCount?: number;
   /** Groups toggled away from how their section starts (see threadGroupCollapseKey). */
   readonly toggledGroupKeys?: ReadonlySet<string>;
+  /** Null shows every workspace; otherwise only threads filed into the selected one. */
+  readonly workspaceFilter?: ((thread: EnvironmentThreadShell) => boolean) | null;
 }): ThreadListLayout {
   const now = input.now;
   const pending =
@@ -1312,7 +1314,8 @@ export function buildThreadListItems(input: {
   sortSettledThreadsReusingLast ??= createMemoizedSettledThreadSorter<EnvironmentThreadShell>();
   sortSectionsReusingLast ??= createMemoizedSectionThreadSorters<EnvironmentThreadShell>();
   const partition = partitionThreadList({
-    threads: input.threads,
+    threads:
+      input.workspaceFilter == null ? input.threads : input.threads.filter(input.workspaceFilter),
     now,
     environmentId: input.environmentId,
     scopedProjectKeys,

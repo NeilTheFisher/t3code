@@ -1,4 +1,4 @@
-import type { VcsGraphCommit, VcsGraphRef, VcsGraphWorktree } from "@t3tools/contracts";
+import type { VcsGraphCommit, VcsGraphRef, VcsGraphWorktree } from "@t3tools/contracts/git";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 

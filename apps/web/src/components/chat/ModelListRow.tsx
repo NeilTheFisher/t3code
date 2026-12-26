@@ -13,7 +13,6 @@ import { modelPickerModelKey } from "./modelPickerKeys";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { formatModelContextWindowTokens, getModelCapabilityLabels } from "../modelMetadata";
 import type { ServerProviderModel } from "@t3tools/contracts/server";
 
@@ -115,7 +114,10 @@ export const ModelListRow = memo(function ModelListRow(props: {
                 name.title = name.scrollWidth > name.clientWidth ? getDisplayModelName(model) : "";
               }}
             >
-              <ModelRowName name={getDisplayModelName(model)} provider={props.providerDisplayName} />
+              <ModelRowName
+                name={getDisplayModelName(model)}
+                provider={props.providerDisplayName}
+              />
             </div>
           )}
           {props.isSelected ? <CheckIcon className="size-3.5 shrink-0" aria-hidden="true" /> : null}

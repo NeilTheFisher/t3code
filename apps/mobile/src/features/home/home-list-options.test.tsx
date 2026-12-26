@@ -1,5 +1,5 @@
 // oxlint-disable t3code/no-mock-soup-in-tests -- the hook test substitutes the mobile preferences and atom-command boundaries.
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { act, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";

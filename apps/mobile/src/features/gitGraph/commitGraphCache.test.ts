@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
-import type { VcsLogGraphResult } from "@t3tools/contracts";
+import type { VcsLogGraphResult } from "@t3tools/contracts/git";
 
 import {
   clearCommitGraphCache,

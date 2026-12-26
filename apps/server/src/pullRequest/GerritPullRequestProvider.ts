@@ -1,6 +1,6 @@
 import * as Effect from "effect/Effect";
+import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import {
-  SourceControlProviderKind,
   type PullRequestCapabilities,
   PullRequestCheck,
   PullRequestInvolvement,
@@ -9,7 +9,7 @@ import {
   PullRequestReviewThread,
   PullRequestReviewVerdict,
   PullRequestViewerPermissions,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pullRequest";
 
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as GerritCli from "../sourceControl/GerritCli.ts";

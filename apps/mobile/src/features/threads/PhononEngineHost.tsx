@@ -4,7 +4,7 @@
  * playback proceeds, and the WebView may be suspended in the background while
  * the native audio already written to disk keeps playing.
  */
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import { useEffect, useRef } from "react";
 import { View } from "react-native";

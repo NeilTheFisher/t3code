@@ -1,11 +1,8 @@
 import * as DateTime from "effect/DateTime";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
-import type {
-  ChangeRequestState,
-  PullRequestMergeability,
-  PullRequestState,
-} from "@t3tools/contracts";
+import type { ChangeRequestState } from "@t3tools/contracts/sourceControl";
+import type { PullRequestMergeability, PullRequestState } from "@t3tools/contracts/pullRequest";
 
 /**
  * Gerrit's SSH `gerrit query` answers in newline-delimited JSON — one object per change, then a

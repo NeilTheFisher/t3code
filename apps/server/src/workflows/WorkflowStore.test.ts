@@ -21,6 +21,7 @@ import WorkflowRunSubjectMigration from "../persistence/Migrations/121_WorkflowR
 import WorkflowOpenedRunReceiptsMigration from "../persistence/Migrations/124_WorkflowOpenedRunReceipts.ts";
 import WorkflowRunTagIndexMigration from "../persistence/Migrations/125_WorkflowRunTagIndex.ts";
 import WorkflowRunResultPreviewsMigration from "../persistence/Migrations/133_WorkflowRunResultPreviews.ts";
+import WorkflowStepMessageMigration from "../persistence/Migrations/184_WorkflowStepMessage.ts";
 import WorkflowRunsByWorkflowIndexMigration from "../persistence/Migrations/156_WorkflowRunsByWorkflowIndex.ts";
 import WorkflowExpiryIndexesMigration from "../persistence/Migrations/157_WorkflowExpiryIndexes.ts";
 import WorkflowRunsParentWaitIndexMigration from "../persistence/Migrations/160_WorkflowRunsParentWaitIndex.ts";

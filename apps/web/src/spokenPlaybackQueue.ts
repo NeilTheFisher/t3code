@@ -3,7 +3,7 @@
  * player. An `interrupt` utterance replaces what is playing but never drops
  * another thread's queued speech; a user-initiated play clears the queue.
  */
-import { MessageId } from "@t3tools/contracts";
+import { MessageId } from "@t3tools/contracts/baseSchemas";
 import { useAudioPlayerStore } from "~/audioPlayerStore";
 import { startPlayback, stopPlayback } from "~/hooks/useTtsPlayer";
 

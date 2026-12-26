@@ -2,9 +2,9 @@ import { useAtomValue } from "@effect/atom-react";
 import { useMemo } from "react";
 import {
   effectiveThreadWorkspaces,
-  type EnvironmentId,
   type SidebarThreadWorkspace,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
 import { environmentServerConfigsAtom } from "../../state/server";
 import type { ThreadWorkspaceSettings } from "../../state/threadWorkspaces";

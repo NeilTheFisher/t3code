@@ -1,5 +1,5 @@
 // oxlint-disable t3code/no-mock-soup-in-tests -- the provider tests mock the Gerrit CLI and VCS process boundaries to cover each branch.
-import { SourceControlProviderKind } from "@t3tools/contracts";
+import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import { afterEach, describe, expect, it, vi } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

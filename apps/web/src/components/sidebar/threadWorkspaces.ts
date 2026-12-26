@@ -2,7 +2,7 @@ import {
   resolveAssignedWorkspaceId,
   threadWorkspaceAssignmentKey,
   type SidebarThreadWorkspace,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
 
 import { resolveSidebarThreadStatus } from "../Sidebar.logic";
 import type { SidebarThreadSummary } from "../../types";

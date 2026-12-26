@@ -1,5 +1,5 @@
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import type { SidebarThreadWorkspace } from "@t3tools/contracts";
+import type { SidebarThreadWorkspace } from "@t3tools/contracts/settings";
 import { createContext, use, useMemo, type ReactNode } from "react";
 
 import { threadWorkspaceIdForThread } from "../../state/threadWorkspaces";

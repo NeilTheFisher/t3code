@@ -1,7 +1,8 @@
 import { LegendList } from "@legendapp/list/react-native";
 import { layoutGraph } from "@t3tools/client-runtime/gitGraph/graphLayout";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, ThreadId, type VcsGraphCommit } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type VcsGraphCommit } from "@t3tools/contracts/git";
 import { StackActions, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import { part, plural, useGT } from "gt-react-native";
 import { useMemo, useState } from "react";

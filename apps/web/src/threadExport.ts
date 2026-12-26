@@ -1,10 +1,8 @@
 import { ManagedRelay } from "@t3tools/client-runtime/relay";
 import { fetchEnvironmentBoundedThreadSnapshot } from "@t3tools/client-runtime/state/bounded-thread-snapshot-http";
-import type {
-  ChatAttachment,
-  OrchestrationV2ConversationMessage,
-  ScopedThreadRef,
-} from "@t3tools/contracts";
+import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
+import type { OrchestrationV2ConversationMessage } from "@t3tools/contracts/orchestrationV2";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import * as Effect from "effect/Effect";
 
 import { runtime } from "./lib/runtime";

@@ -1,8 +1,5 @@
-import {
-  threadWorkspaceAssignmentKey,
-  type EnvironmentId,
-  type ServerSettings,
-} from "@t3tools/contracts";
+import { threadWorkspaceAssignmentKey, type ServerSettings } from "@t3tools/contracts/settings";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { resolveProjectDefaultThreadWorkspaceId } from "@t3tools/shared/projectSettings";

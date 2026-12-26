@@ -12,7 +12,7 @@ import type { ProviderOptionDescriptor, ProviderOptionSelection } from "@t3tools
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
-import type { ServerConfig as T3ServerConfig } from "@t3tools/contracts/server";
+import type { ServerConfig as T3ServerConfig, ServerProvider } from "@t3tools/contracts/server";
 import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@t3tools/contracts/settings";
 import {
   modelFavoriteChanges,
@@ -131,8 +131,7 @@ import type { MessageResolver } from "../../i18n/messages";
 // as context; only a cross-driver switch needs a fresh thread.
 function getStartedThreadModelChangeBlockReason(input: {
   providers: ReadonlyArray<
-    Pick<import("@t3tools/contracts").ServerProvider, "instanceId"> &
-      Partial<Pick<import("@t3tools/contracts").ServerProvider, "driver">>
+    Pick<ServerProvider, "instanceId"> & Partial<Pick<ServerProvider, "driver">>
   >;
   hasStartedSession: boolean;
   currentModelSelection: ModelSelection;

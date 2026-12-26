@@ -1,5 +1,5 @@
 // oxlint-disable t3code/no-mock-soup-in-tests -- the helper test substitutes the environment connectivity modules.
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 const state = vi.hoisted(() => ({

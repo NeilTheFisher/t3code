@@ -20,14 +20,14 @@ import {
   useState,
 } from "react";
 
+import { AuthSourceControlWriteScope } from "@t3tools/contracts/auth";
+import { type ContextMenuItem } from "@t3tools/contracts/ipc";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
-  AuthSourceControlWriteScope,
-  type ContextMenuItem,
-  type EnvironmentId,
   type VcsGraphWorkingTree,
   type VcsGraphWorktree,
   type VcsLogGraphResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/git";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,

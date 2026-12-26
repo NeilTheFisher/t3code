@@ -1,4 +1,4 @@
-import { type EnvironmentId } from "@t3tools/contracts";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { PHONON_DEFAULT_VOICE } from "@t3tools/client-runtime/phonon-voices";
 import {
   createAudioPlaylist,

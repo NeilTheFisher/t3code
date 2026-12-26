@@ -55,7 +55,6 @@ import {
   type RichTextMark,
 } from "./richText.ts";
 import {
-import {
   collectInlineContextIds,
   formatInlineContextReference,
   terminalContextReference,

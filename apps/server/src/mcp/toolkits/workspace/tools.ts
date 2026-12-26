@@ -1,4 +1,5 @@
-import { OrchestratorMcpFailure, ThreadWorkspaceRef } from "@t3tools/contracts";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import { ThreadWorkspaceRef } from "@t3tools/contracts/settings";
 import * as Schema from "effect/Schema";
 import { Tool, Toolkit } from "effect/ai";
 

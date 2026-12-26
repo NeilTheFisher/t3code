@@ -28,7 +28,7 @@ import {
   ProviderUserInputAnswers,
 } from "@t3tools/contracts/providerPolicy";
 import { ScheduledTask } from "@t3tools/contracts/scheduledTask";
-import type { ThreadWorkspaceRef } from "@t3tools/contracts/settings";
+import { ThreadWorkspaceRef } from "@t3tools/contracts/settings";
 import {
   OrchestrationSearchThreadsInput,
   OrchestrationThreadSearchMatch,

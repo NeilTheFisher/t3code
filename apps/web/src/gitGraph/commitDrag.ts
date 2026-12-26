@@ -1,4 +1,4 @@
-import { ThreadId } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
 
 export interface CommitDragThread {

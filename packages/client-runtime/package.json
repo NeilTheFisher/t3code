@@ -25,7 +25,6 @@
     "./turn-fold-replies": "./src/turnFoldReplies.ts",
     "./highlighting-extensions": "./src/highlightingExtensions.ts",
     "./phonon-voices": "./src/phononVoices.ts",
-    "./assembly-highlighting": "./src/assemblyHighlighting.ts",
     "./xml-document": "./src/xmlDocument.ts",
     "./zip/bounded-zip": "./src/zip/boundedZip.ts",
     "./zip/directory": "./src/zip/zipDirectory.ts",

@@ -123,6 +123,7 @@ export function SidebarThreadSearchResults({
   onSelect: RowProps["onSelect"];
   onContextMenu: RowProps["onContextMenu"];
   onFileDropThreads: RowProps["onFileDropThreads"];
+  onDragStart: (event: PointerEvent, threadKey: string, threadTitle: string) => void;
 }) {
   const gt = useGT();
   const highlight = useStore(props.highlight);
@@ -163,31 +164,35 @@ export function SidebarThreadSearchResults({
               </li>
             ) : null}
             <SidebarSearchResultRow
-            isSettled={props.settledThreadKeys.has(threadKey)}
-            thread={thread}
-            project={props.projectByKey.get(projectKey) ?? null}
-            projectIconFallbacks={props.projectIconFallbacksByKey.get(projectKey)}
-            projectDisplayName={props.projectDisplayNameByKey.get(projectKey) ?? null}
-            environmentLabel={props.environmentLabelById.get(thread.environmentId) ?? null}
-            environmentMachine={props.environmentMachineById.get(thread.environmentId) ?? "server"}
-            providerEntryByInstanceId={
-              props.providerEntriesByEnvironment.get(thread.environmentId) ?? EMPTY_PROVIDER_ENTRIES
-            }
-            isHighlighted={isHighlighted}
-            isKeyboardHighlighted={isHighlighted && highlight.isKeyboard}
-            scrollIntoView={isHighlighted && scrollIntoView}
-            isRouteActive={props.routeThreadKey === threadKey}
-            resultId={searchResultElementId(index)}
-            resultIndex={index}
-            searchMatch={searchMatch}
-            // Rows get only the queries they show, so typing does not render the others.
-            searchQuery={hasPullRequest ? props.searchQuery : ""}
-            searchMatchQuery={searchMatch ? props.searchMatchQuery : ""}
-            onHighlight={props.onHighlight}
-            onSelect={props.onSelect}
-            onContextMenu={props.onContextMenu}
-            onFileDropThreads={props.onFileDropThreads}
-          />
+              isSettled={props.settledThreadKeys.has(threadKey)}
+              thread={thread}
+              project={props.projectByKey.get(projectKey) ?? null}
+              projectIconFallbacks={props.projectIconFallbacksByKey.get(projectKey)}
+              projectDisplayName={props.projectDisplayNameByKey.get(projectKey) ?? null}
+              environmentLabel={props.environmentLabelById.get(thread.environmentId) ?? null}
+              environmentMachine={
+                props.environmentMachineById.get(thread.environmentId) ?? "server"
+              }
+              providerEntryByInstanceId={
+                props.providerEntriesByEnvironment.get(thread.environmentId) ??
+                EMPTY_PROVIDER_ENTRIES
+              }
+              isHighlighted={isHighlighted}
+              isKeyboardHighlighted={isHighlighted && highlight.isKeyboard}
+              scrollIntoView={isHighlighted && scrollIntoView}
+              isRouteActive={props.routeThreadKey === threadKey}
+              resultId={searchResultElementId(index)}
+              resultIndex={index}
+              searchMatch={searchMatch}
+              // Rows get only the queries they show, so typing does not render the others.
+              searchQuery={hasPullRequest ? props.searchQuery : ""}
+              searchMatchQuery={searchMatch ? props.searchMatchQuery : ""}
+              onHighlight={props.onHighlight}
+              onSelect={props.onSelect}
+              onContextMenu={props.onContextMenu}
+              onFileDropThreads={props.onFileDropThreads}
+              onDragStart={(event) => props.onDragStart(event, threadKey, thread.title)}
+            />
           </Fragment>
         );
       })}
